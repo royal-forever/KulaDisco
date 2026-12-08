@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Kula Disco</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:-apple-system,system-ui,sans-serif;color:#fff;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#ui{position:fixed;left:0;right:0;bottom:0;padding:30px 14px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.8) 35%);transition:opacity .4s}
+#ui.hidden{opacity:0;pointer-events:none}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;margin-top:9px}
+button{font:inherit;font-size:15px;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:9px 15px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);cursor:pointer}
+button.on{background:#fff;color:#111}
+label{font-size:13px;opacity:.9;display:flex;align-items:center;gap:6px}
+input[type=range]{width:110px;accent-color:#fff}
+#status{text-align:center;font-size:13px;opacity:.85;min-height:18px}
+#meter{height:4px;border-radius:2px;background:rgba(255,255,255,.15);overflow:hidden;max-width:320px;margin:6px auto 0}
+#meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,#f0f,#0ff)}
+#msg{position:fixed;top:calc(16px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(88%,420px);box-sizing:border-box;background:rgba(20,20,32,.94);border:1px solid rgba(255,255,255,.2);border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.45;display:none;text-align:center;z-index:5}
+#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(0,0,0,.5);text-align:center;padding:24px;z-index:4}
+#start h1{margin:0;font-size:30px;letter-spacing:.04em}
+#start p{margin:0 0 6px;opacity:.85;max-width:340px;font-size:15px;line-height:1.45}
+#start button{font-size:17px;padding:13px 22px;min-width:250px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="start">
+  <h1>🪩 Kula Disco</h1>
+  <p>Puść muzykę w YouTube Music na głośniku, telewizorze albo drugim urządzeniu. Kula słucha przez mikrofon i miga w rytm.</p>
+  <button id="bMic">🎤 Słuchaj muzyki</button>
+  <button id="bDemo">✨ Tryb demo (bez mikrofonu)</button>
+</div>
+
+<div id="msg"></div>
+
+<div id="ui" class="hidden">
+  <div id="status"></div>
+  <div id="meter"><i id="meterBar"></i></div>
+  <div class="row">
+    <button data-mode="mic">🎤 Mikrofon</button>
+    <button data-mode="demo">✨ Demo</button>
+    <button id="bTap">👆 Stuknij w rytm</button>
+  </div>
+  <div class="row">
+    <button data-pal="tecza" class="on">Tęcza</button>
+    <button data-pal="cieple">Ciepłe</button>
+    <button data-pal="zimne">Zimne</button>
+    <button data-pal="bialy">Białe</button>
+  </div>
+  <div class="row">
+    <label>Czułość <input id="sens" type="range" min="1" max="10" value="6"></label>
+    <label>Obroty <input id="spd" type="range" min="0" max="10" value="4"></label>
+    <button id="bFs">⛶ Pełny ekran</button>
+  </div>
+</div>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const cv = $('c'), ctx = cv.getContext('2d');
+const ui = $('ui'), startEl = $('start'), msgEl = $('msg'), statusEl = $('status'), meterBar = $('meterBar');
+const sensEl = $('sens'), spdEl = $('spd');
+
+let W, H, DPR;
+function resize() {
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+addEventListener('resize', resize); resize();
+
+// ---------- stan ----------
+let mode = null;            // 'mic' | 'demo' | null
+let pal = 'tecza';
+let audioCtx = null, analyser = null, freq = null, micStream = null;
+let bass = 0, mid = 0, treble = 0, level = 0;
+let flash = 0, hue = 280, beatCount = 0, lastBeat = 0, rot = 0, spinKick = 0, beamT = 0;
+const bassHist = [], beatTimes = [], taps = [];
+let bpm = 0, demoBpm = 120, nextDemoBeat = 0;
+let beams = [];
+
+const PALS = { cieple: [0, 16, 32, 46, 330], zimne: [175, 195, 215, 245, 275] };
+
+// ---------- fasetki kuli ----------
+const facets = [];
+const ROWS = 18;
+for (let i = 0; i < ROWS; i++) {
+  const la0 = -Math.PI / 2 + i * Math.PI / ROWS, la1 = la0 + Math.PI / ROWS, lac = (la0 + la1) / 2;
+  const n = Math.max(4, Math.round(36 * Math.cos(lac)));
+  const off = Math.random() * Math.PI;
+  for (let j = 0; j < n; j++) {
+    facets.push({ la0, la1, lo0: off + j * 2 * Math.PI / n, lo1: off + (j + 1) * 2 * Math.PI / n, tw: 0, seed: Math.random() });
+  }
+}
+
+// ---------- odbicia (plamki światła na ścianach) ----------
+const spots = [];
+for (let i = 0; i < 80; i++) {
+  const u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2, s = Math.sqrt(1 - u * u);
+  spots.push({ x: s * Math.cos(th), y: u * 0.9, z: s * Math.sin(th), h: Math.random(), k: i,
+               size: 0.6 + Math.random() * 0.8, ph: Math.random() * 6.28, sx: 0, sy: 0, vis: 0 });
+}
+
+function hueFor(seed, k) {
+  if (pal === 'tecza') return (hue + seed * 360) % 360;
+  if (pal === 'bialy') return hue;
+  const a = PALS[pal]; return a[(k + beatCount) % a.length];
+}
+const satFor = s => pal === 'bialy' ? 0 : s;
+
+// ---------- beat ----------
+function onBeat(strength = 1) {
+  const now = performance.now();
+  flash = Math.min(1.2, 0.65 + strength * 0.4);
+  beatCount++;
+  hue = (hue + 40 + Math.random() * 50) % 360;
+  spinKick += 0.035 * strength;
+  if (mode === 'mic') {
+    beatTimes.push(now); while (beatTimes.length > 12) beatTimes.shift();
+    if (beatTimes.length > 4) {
+      const iv = []; for (let i = 1; i < beatTimes.length; i++) iv.push(beatTimes[i] - beatTimes[i - 1]);
+      iv.sort((a, b) => a - b); const m = iv[iv.length >> 1];
+      if (m > 250 && m < 1500) bpm = Math.round(60000 / m);
+    }
+  }
+  beams = []; const nb = 3 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < nb; i++) beams.push(spots[Math.floor(Math.random() * spots.length)]);
+  beamT = 1;
+  // fasetki kuli zapalają się w rytm — im mocniejsze uderzenie, tym więcej
+  const share = Math.min(0.55, 0.22 + strength * 0.15);
+  for (const fc of facets) {
+    if (Math.random() < share) { fc.tw = 0.7 + Math.random() * 0.3; fc.th = Math.random(); }
+  }
+  lastBeat = now;
+}
+
+function bandAvg(lo, hi) {
+  const binHz = audioCtx.sampleRate / analyser.fftSize;
+  const a = Math.max(1, Math.floor(lo / binHz)), b = Math.min(freq.length - 1, Math.ceil(hi / binHz));
+  let s = 0; for (let i = a; i <= b; i++) s += freq[i];
+  return s / ((b - a + 1) * 255);
+}
+
+function analyse(now) {
+  if (mode === 'mic' && analyser) {
+    analyser.getByteFrequencyData(freq);
+    bass = bandAvg(35, 150); mid = bandAvg(300, 2000); treble = bandAvg(3500, 10000);
+    bassHist.push(bass); if (bassHist.length > 45) bassHist.shift();
+    const avg = bassHist.reduce((a, b) => a + b, 0) / bassHist.length;
+    const sens = +sensEl.value;
+    const k = 1.65 - sens * 0.055;      // 1.6 … 1.1
+    const minE = 0.30 - sens * 0.022;   // 0.28 … 0.08
+    if (bass > avg * k && bass > minE && now - lastBeat > 270)
+      onBeat(Math.min(1.5, (bass - avg) / (avg + 0.05) * 2 + 0.5));
+  } else if (mode === 'demo') {
+    const per = 60000 / demoBpm;
+    if (now >= nextDemoBeat) {
+      nextDemoBeat = (now - nextDemoBeat > per ? now : nextDemoBeat) + per;
+      onBeat(1);
+    }
+    const ph = (now - lastBeat) / per;
+    bass = Math.max(0, 1 - ph * 2.2) * 0.9;
+    mid = 0.35 + 0.2 * Math.sin(now / 300);
+    treble = 0.2 + 0.25 * Math.random();
+  } else { bass *= 0.95; mid *= 0.95; treble *= 0.95; }
+  level = level * 0.85 + (bass * 0.5 + mid * 0.3 + treble * 0.2) * 0.15;
+}
+
+// ---------- rysowanie ----------
+const L = (() => { const v = [-0.5, 0.6, 0.62], m = Math.hypot(...v); return v.map(x => x / m); })();
+
+let lastFrame = performance.now();
+function frame(now) {
+  const dt = Math.min(50, now - lastFrame); lastFrame = now;
+  const k60 = dt / 16.67;
+  analyse(now);
+  // równomierny obrót: stała prędkość, niezależna od muzyki i liczby klatek
+  const spdV = +spdEl.value;
+  rot += (0.00006 + spdV * 0.0001) * dt;
+  flash *= Math.pow(0.88, k60); beamT *= Math.pow(0.86, k60);
+  const twDecay = Math.pow(0.85, k60);
+
+  const cx = W / 2, cy = H * 0.36, R = Math.min(W, H) * 0.2;
+
+  // tło
+  ctx.globalCompositeOperation = 'source-over';
+  const bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * 0.85);
+  bg.addColorStop(0, `hsl(${hue},${satFor(45)}%,${7 + flash * 7 + level * 6}%)`);
+  bg.addColorStop(1, '#020205');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+  // plamki odbić
+  ctx.globalCompositeOperation = 'lighter';
+  const f = Math.min(W, H), cr = Math.cos(rot), sr = Math.sin(rot);
+  for (const sp of spots) {
+    const x = sp.x * cr + sp.z * sr, z = -sp.x * sr + sp.z * cr, y = sp.y;
+    const d = 2.2 - z;
+    sp.sx = cx + x * f * 1.5 / d * (W > H ? 1.4 : 1);
+    sp.sy = cy - y * f * 1.3 / d + R * 0.4;
+    sp.vis = Math.max(0, Math.min(1, (0.65 - z) * 1.4));
+    if (sp.vis <= 0.02) continue;
+    const a = Math.min(1, (0.1 + level * 0.35 + flash * 0.85) * sp.vis);
+    const r = sp.size * (5 + level * 9 + flash * 6) * 2.4 / d * (f / 400);
+    const h = hueFor(sp.h, sp.k);
+    const g = ctx.createRadialGradient(sp.sx, sp.sy, 0, sp.sx, sp.sy, r);
+    g.addColorStop(0, `hsla(${h},${satFor(100)}%,85%,${a})`);
+    g.addColorStop(0.35, `hsla(${h},${satFor(100)}%,60%,${a * 0.7})`);
+    g.addColorStop(1, `hsla(${h},${satFor(100)}%,50%,0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(sp.sx, sp.sy, r, 0, 6.2832); ctx.fill();
+  }
+
+  // stożek światła z góry
+  const cone = ctx.createLinearGradient(cx, 0, cx, cy);
+  cone.addColorStop(0, `rgba(255,255,255,${0.02 + flash * 0.05})`);
+  cone.addColorStop(1, `rgba(255,255,255,${0.06 + flash * 0.1})`);
+  ctx.fillStyle = cone;
+  ctx.beginPath(); ctx.moveTo(cx - R * 0.15, 0); ctx.lineTo(cx + R * 0.15, 0);
+  ctx.lineTo(cx + R * 1.1, cy); ctx.lineTo(cx - R * 1.1, cy); ctx.closePath(); ctx.fill();
+
+  // promienie od kuli
+  if (beamT > 0.05) {
+    for (const sp of beams) {
+      if (sp.vis < 0.2) continue;
+      const h = hueFor(sp.h, sp.k);
+      const g = ctx.createLinearGradient(cx, cy, sp.sx, sp.sy);
+      g.addColorStop(0, `hsla(${h},${satFor(100)}%,75%,${0.55 * beamT})`);
+      g.addColorStop(1, `hsla(${h},${satFor(100)}%,60%,0)`);
+      ctx.strokeStyle = g; ctx.lineWidth = 1.5 + 3 * beamT;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(sp.sx, sp.sy); ctx.stroke();
+    }
+  }
+
+  // poświata kuli
+  const glow = ctx.createRadialGradient(cx, cy, R * 0.8, cx, cy, R * 2.4);
+  glow.addColorStop(0, `hsla(${hue},${satFor(100)}%,60%,${0.12 + flash * 0.3 + level * 0.15})`);
+  glow.addColorStop(1, `hsla(${hue},${satFor(100)}%,50%,0)`);
+  ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy, R * 2.4, 0, 6.2832); ctx.fill();
+
+  // linka
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.strokeStyle = '#555'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, cy - R); ctx.stroke();
+  ctx.fillStyle = '#333'; ctx.fillRect(cx - R * 0.08, cy - R - R * 0.07, R * 0.16, R * 0.1);
+
+  // kula
+  ctx.fillStyle = '#0c0c10';
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.2832); ctx.fill();
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.2832); ctx.clip();
+  const sparkles = [];
+  ctx.lineWidth = 0.8; ctx.strokeStyle = 'rgba(0,0,0,.6)';
+  for (const fc of facets) {
+    const lac = (fc.la0 + fc.la1) / 2, loc = (fc.lo0 + fc.lo1) / 2 + rot;
+    const nx = Math.cos(lac) * Math.sin(loc), ny = Math.sin(lac), nz = Math.cos(lac) * Math.cos(loc);
+    if (nz <= 0.03) { fc.tw *= twDecay; continue; }
+    const dot = nx * L[0] + ny * L[1] + nz * L[2];
+    const diff = Math.max(0, dot);
+    const rz = 2 * dot * nz - L[2];
+    const spec = Math.pow(Math.max(0, rz), 30);
+    let light = 13 + diff * 36 + spec * 50 + fc.tw * 68;
+    light = Math.min(97, light * (0.35 + 0.65 * nz));
+    const th = fc.th !== undefined ? fc.th : fc.seed;
+    const h = fc.tw > 0.05 ? hueFor(th, Math.floor(th * 5))
+            : (pal === 'tecza' ? (hue + nx * 120 + ny * 60 + 360) % 360 : hueFor(fc.seed, Math.floor(fc.seed * 5)));
+    const sat = satFor(15 + fc.tw * 80);
+    ctx.fillStyle = `hsl(${h},${sat}%,${light}%)`;
+    ctx.beginPath();
+    const pts = [[fc.la0, fc.lo0], [fc.la0, fc.lo1], [fc.la1, fc.lo1], [fc.la1, fc.lo0]];
+    for (let i = 0; i < 4; i++) {
+      const la = pts[i][0], lo = pts[i][1] + rot;
+      const px = cx + R * Math.cos(la) * Math.sin(lo), py = cy - R * Math.sin(la);
+      i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+    }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    const s = Math.max(spec, fc.tw * nz);
+    if (s > 0.55 && sparkles.length < 14) sparkles.push([cx + R * nx, cy - R * ny, s, h]);
+    fc.tw *= twDecay;
+  }
+  // cieniowanie sferyczne
+  const shade = ctx.createRadialGradient(cx - R * 0.35, cy - R * 0.4, R * 0.1, cx, cy, R);
+  shade.addColorStop(0, 'rgba(255,255,255,0.08)');
+  shade.addColorStop(0.7, 'rgba(0,0,0,0)');
+  shade.addColorStop(1, 'rgba(0,0,0,0.55)');
+  ctx.fillStyle = shade; ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.2832); ctx.stroke();
+
+  // iskry
+  ctx.globalCompositeOperation = 'lighter';
+  for (const [x, y, s, h] of sparkles) {
+    const len = R * 0.22 * s;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, len * 0.5);
+    g.addColorStop(0, `hsla(${h},${satFor(60)}%,95%,${0.9 * s})`);
+    g.addColorStop(1, `hsla(${h},${satFor(60)}%,80%,0)`);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, len * 0.5, 0, 6.2832); ctx.fill();
+    ctx.strokeStyle = `rgba(255,255,255,${0.7 * s})`; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(x - len, y); ctx.lineTo(x + len, y);
+    ctx.moveTo(x, y - len); ctx.lineTo(x, y + len); ctx.stroke();
+  }
+
+  // błysk całego ekranu
+  if (flash > 0.05) {
+    ctx.fillStyle = `hsla(${hue},${satFor(100)}%,60%,${flash * 0.05})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+
+  // status
+  if (mode === 'mic') statusEl.textContent = '🎤 Słucham · ' + (bpm ? bpm + ' BPM' : 'szukam rytmu…');
+  else if (mode === 'demo') statusEl.textContent = '✨ Demo · ' + Math.round(demoBpm) + ' BPM';
+  meterBar.style.width = Math.min(100, level * 160) + '%';
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------- UI ----------
+let hideTimer;
+function poke() {
+  if (typeof cinema !== 'undefined' && cinema) return;
+  ui.classList.remove('hidden');
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(() => ui.classList.add('hidden'), 4500);
+}
+// tryb pełnoekranowy: same światła, bez przycisków; wyjście dwukrotnym stuknięciem
+let cinema = false, lastTap = 0;
+cv.addEventListener('click', () => {
+  if (!mode) return;
+  const now = performance.now();
+  if (cinema) {
+    if (now - lastTap < 400) exitCinema();
+    else showMsg('Stuknij dwa razy, aby wyjść z pełnego ekranu', 1800);
+    lastTap = now; return;
+  }
+  ui.classList.contains('hidden') ? poke() : ui.classList.add('hidden');
+});
+async function enterCinema() {
+  cinema = true;
+  clearTimeout(hideTimer); ui.classList.add('hidden');
+  const el = document.documentElement;
+  let ok = false;
+  try {
+    if (el.requestFullscreen) { await el.requestFullscreen({ navigationUI: 'hide' }); ok = true; }
+    else if (el.webkitRequestFullscreen) { el.webkitRequestFullscreen(); ok = true; }
+  } catch (e) {}
+  if (!ok && !window.navigator.standalone && /iPhone|iPod/.test(navigator.userAgent))
+    showMsg('iPhone nie pozwala stronom zakryć paska Safari. Dla 100% ekranu: Udostępnij → „Do ekranu początkowego” i otwieraj kulę z ikony. Wyjście: stuknij dwa razy.', 7000);
+  else showMsg('Pełny ekran — stuknij dwa razy, aby wyjść', 2200);
+}
+function exitCinema() {
+  cinema = false;
+  try {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (document.webkitFullscreenElement) document.webkitExitFullscreen();
+  } catch (e) {}
+  msgEl.style.display = 'none';
+  poke();
+}
+const fsChange = () => { if (cinema && !document.fullscreenElement && !document.webkitFullscreenElement) { cinema = false; poke(); } };
+document.addEventListener('fullscreenchange', fsChange);
+document.addEventListener('webkitfullscreenchange', fsChange);
+ui.addEventListener('pointerdown', poke);
+ui.addEventListener('input', poke);
+
+let msgTimer;
+function showMsg(t, ms = 9000) {
+  msgEl.textContent = t; msgEl.style.display = 'block';
+  clearTimeout(msgTimer); msgTimer = setTimeout(() => msgEl.style.display = 'none', ms);
+}
+msgEl.addEventListener('click', () => msgEl.style.display = 'none');
+
+let wakeLock = null;
+async function keepAwake() {
+  try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (audioCtx) audioCtx.resume().catch(() => {});
+    if (mode) keepAwake();
+  }
+});
+
+function setMode(m) {
+  if (m !== 'mic' && micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; analyser = null; }
+  mode = m;
+  document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  startEl.style.display = 'none';
+  keepAwake(); poke();
+}
+
+async function startMic() {
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('brak');
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+    });
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    await audioCtx.resume();
+    const src = audioCtx.createMediaStreamSource(micStream);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.55;
+    src.connect(analyser);
+    freq = new Uint8Array(analyser.frequencyBinCount);
+    bassHist.length = 0; beatTimes.length = 0; bpm = 0;
+    setMode('mic');
+    showMsg('Słucham! Jeśli kula nie łapie rytmu, podgłośnij muzykę albo zwiększ czułość.', 5000);
+  } catch (e) {
+    setMode('demo');
+    showMsg('Brak dostępu do mikrofonu. Zezwól przeglądarce na mikrofon (ikona kłódki obok adresu) i spróbuj ponownie. Na razie działa tryb demo — możesz też użyć „Stuknij w rytm”.', 12000);
+  }
+}
+
+$('bMic').onclick = startMic;
+$('bDemo').onclick = () => setMode('demo');
+document.querySelector('[data-mode="mic"]').onclick = () => { if (mode !== 'mic') startMic(); };
+document.querySelector('[data-mode="demo"]').onclick = () => setMode('demo');
+
+$('bTap').onclick = () => {
+  const now = performance.now();
+  if (taps.length && now - taps[taps.length - 1] > 2000) taps.length = 0;
+  taps.push(now); if (taps.length > 6) taps.shift();
+  if (taps.length >= 2) {
+    const d = (taps[taps.length - 1] - taps[0]) / (taps.length - 1);
+    demoBpm = Math.max(50, Math.min(220, 60000 / d));
+  }
+  if (mode !== 'demo') setMode('demo');
+  nextDemoBeat = now + 60000 / demoBpm;
+  onBeat(1);
+};
+
+document.querySelectorAll('[data-pal]').forEach(b => b.onclick = () => {
+  pal = b.dataset.pal;
+  document.querySelectorAll('[data-pal]').forEach(x => x.classList.toggle('on', x === b));
+});
+
+$('bFs').onclick = enterCinema;
+})();
+</script>
+</body>
+</html>
