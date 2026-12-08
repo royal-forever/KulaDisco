@@ -23,6 +23,13 @@ input[type=range]{width:110px;accent-color:#fff}
 #start h1{margin:0;font-size:30px;letter-spacing:.04em}
 #start p{margin:0 0 6px;opacity:.85;max-width:340px;font-size:15px;line-height:1.45}
 #start button{font-size:17px;padding:13px 22px;min-width:250px}
+#start{overflow-y:auto;justify-content:flex-start;padding-top:max(24px,6vh)}
+#locs{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;width:min(92vw,720px)}
+#locs .loc{position:relative;min-width:0;padding:0;height:84px;border-radius:14px;overflow:hidden;background:#222 center/cover no-repeat;border:2px solid rgba(255,255,255,.2);font-size:14px;font-weight:600;display:flex;align-items:flex-end;justify-content:center}
+#locs .loc span{width:100%;padding:18px 6px 6px;background:linear-gradient(transparent,rgba(0,0,0,.85))}
+#locs .loc.on{border-color:#fff;box-shadow:0 0 0 2px #fff,0 0 18px rgba(255,255,255,.5)}
+select{font:inherit;font-size:14px;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:7px 12px}
+select option{color:#000}
 </style>
 </head>
 <body>
@@ -30,9 +37,9 @@ input[type=range]{width:110px;accent-color:#fff}
 
 <div id="start">
   <h1>🪩 Kula Disco</h1>
-  <p>Puść muzykę w YouTube Music na głośniku, telewizorze albo drugim urządzeniu. Kula słucha przez mikrofon i miga w rytm.</p>
-  <button id="bMic">🎤 Słuchaj muzyki</button>
-  <button id="bDemo">✨ Tryb demo (bez mikrofonu)</button>
+  <p>Wybierz miejsce imprezy, puść muzykę w YouTube Music na głośniku albo telewizorze — kula słucha przez mikrofon i miga w rytm.</p>
+  <div id="locs"></div>
+  <button id="bMic">🎤 Start</button>
 </div>
 
 <div id="msg"></div>
@@ -41,9 +48,7 @@ input[type=range]{width:110px;accent-color:#fff}
   <div id="status"></div>
   <div id="meter"><i id="meterBar"></i></div>
   <div class="row">
-    <button data-mode="mic">🎤 Mikrofon</button>
-    <button data-mode="demo">✨ Demo</button>
-    <button id="bTap">👆 Stuknij w rytm</button>
+    <label>Miejsce <select id="locSel"></select></label>
   </div>
   <div class="row">
     <button data-pal="tecza" class="on">Tęcza</button>
@@ -79,12 +84,37 @@ let mode = null;            // 'mic' | 'demo' | null
 let pal = 'tecza';
 let audioCtx = null, analyser = null, freq = null, micStream = null;
 let bass = 0, mid = 0, treble = 0, level = 0, peakBass = 0.05, prevBass = 0;
+let beatSeed = 0, beatAmt = 0, beatShare = 0.3;
 let flash = 0, hue = 280, beatCount = 0, lastBeat = 0, rot = 0, spinKick = 0, beamT = 0;
 const bassHist = [], beatTimes = [], taps = [];
 let bpm = 0, demoBpm = 120, nextDemoBeat = 0;
 let beams = [];
 
 const PALS = { cieple: [0, 16, 32, 46, 330], zimne: [175, 195, 215, 245, 275] };
+
+// ---------- scenerie (obrazy wygenerowane w Leonardo.Ai: kula-<id>.jpg) ----------
+const LOCS = [
+  ['klub', '🪩 Klub'], ['koloseum', '🏛️ Koloseum, Rzym'], ['warszawa', '🇵🇱 Warszawa'],
+  ['lasvegas', '🎰 Las Vegas'], ['timessquare', '🗽 Times Square'], ['paryz', '🗼 Paryż'],
+  ['londyn', '🎡 Londyn'], ['tokio', '🏙️ Tokio']
+];
+let loc = 'koloseum', bgImg = null;
+try { const s = localStorage.getItem('kulaLoc'); if (LOCS.some(l => l[0] === s)) loc = s; } catch (e) {}
+const imgCache = {};
+function locImg(id) {
+  if (!imgCache[id]) { const im = new Image(); im.src = 'kula-' + id + '.jpg'; imgCache[id] = im; }
+  return imgCache[id];
+}
+function setLoc(id) {
+  loc = id;
+  try { localStorage.setItem('kulaLoc', id); } catch (e) {}
+  const im = locImg(id);
+  const ready = () => { if (loc === id) { bgImg = im; if (GL.ok) GL.setEnv(im); } };
+  bgImg = null;
+  if (im.complete && im.naturalWidth) ready(); else im.addEventListener('load', ready, { once: true });
+  document.querySelectorAll('#locs .loc').forEach(b => b.classList.toggle('on', b.dataset.loc === id));
+  const sel = document.getElementById('locSel'); if (sel) sel.value = id;
+}
 
 // ---------- fasetki kuli ----------
 const facets = [];
@@ -136,6 +166,7 @@ function onBeat(strength = 1) {
   for (const fc of facets) {
     if (Math.random() < share) { fc.tw = 0.7 + Math.random() * 0.3; fc.th = Math.random(); }
   }
+  beatSeed = Math.random() * 1000; beatAmt = 1; beatShare = share;
   lastBeat = now;
 }
 
@@ -179,6 +210,157 @@ function analyse(now) {
   level = level * 0.85 + (bass * 0.5 + mid * 0.3 + treble * 0.2) * 0.15;
 }
 
+// ---------- realistyczna kula (WebGL) ----------
+// Każde lusterko to płaska fasetka: liczymy jej odbicie otoczenia (panorama
+// klubu env.jpg z Leonardo, a bez niej — proceduralna sala) i kolorowych reflektorów.
+const GL = (() => {
+  const RROWS = 34, RCOLS = 68;
+  const fr = x => x - Math.floor(x);
+  const hsh = x => fr(Math.sin(x * 12.9898) * 43758.5453);
+  const LDIRS = [[-0.55, 0.45, 0.70], [0.65, 0.25, 0.72], [0.15, 0.85, 0.50], [-0.25, -0.30, 0.92]]
+    .map(v => { const m = Math.hypot(...v); return v.map(x => x / m); });
+  function hsl(h, s, l) {
+    h /= 360; const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+    const f = t => { t = fr(t); return t < 1/6 ? p + (q - p) * 6 * t : t < 1/2 ? q : t < 2/3 ? p + (q - p) * (2/3 - t) * 6 : p; };
+    return [f(h + 1/3), f(h), f(h - 1/3)];
+  }
+  // środki fasetek do iskier (ta sama siatka co w shaderze)
+  const cells = [];
+  for (let i = 0; i < RROWS; i++) {
+    const rowH = Math.PI / RROWS, latc = -Math.PI / 2 + (i + 0.5) * rowH;
+    const cnt = Math.max(6, Math.floor(RCOLS * Math.cos(latc) + 0.5)), off = hsh(i + 1.7) * 6.2831853;
+    for (let j = 0; j < cnt; j++) cells.push([latc, off + (j + 0.5) * 6.2831853 / cnt]);
+  }
+
+  const cv2 = document.createElement('canvas');
+  const gl = cv2.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: false });
+  if (!gl) return { ok: false };
+
+  const vs = `attribute vec2 p; varying vec2 v; void main(){ v = p; gl_Position = vec4(p, 0., 1.); }`;
+  const fs = `precision highp float;
+  varying vec2 v;
+  uniform float uRot, uBeat, uSeed, uShare, uFlash, uLevel, uHasEnv, uPx;
+  uniform vec3 uLc[4]; uniform vec3 uLd[4];
+  uniform sampler2D uEnv;
+  const float PI = 3.14159265, TAU = 6.2831853;
+  float h1(float x){ return fract(sin(x * 12.9898) * 43758.5453); }
+  vec3 rotY(vec3 n, float a){ float c = cos(a), s = sin(a); return vec3(c*n.x + s*n.z, n.y, -s*n.x + c*n.z); }
+  vec3 envProc(vec3 r){
+    vec3 c = mix(vec3(0.015, 0.012, 0.02), vec3(0.06, 0.05, 0.09), smoothstep(-0.4, 0.8, r.y));
+    c += vec3(0.9, 0.2, 0.7) * pow(max(dot(r, normalize(vec3(-0.8, 0.1, -0.5))), 0.), 30.) * 0.6;
+    c += vec3(0.1, 0.7, 0.9) * pow(max(dot(r, normalize(vec3(0.7, 0.2, -0.6))), 0.), 30.) * 0.6;
+    c += vec3(1.0, 0.6, 0.2) * pow(max(dot(r, normalize(vec3(0.0, -0.3, -1.0))), 0.), 20.) * 0.3;
+    return c;
+  }
+  vec3 env(vec3 r){
+    if (uHasEnv < 0.5) return envProc(r);
+    vec2 uv = vec2(atan(r.x, -r.z) / TAU + 0.5, 0.5 - asin(clamp(r.y, -1., 1.)) / PI);
+    vec3 c = texture2D(uEnv, uv).rgb;
+    return c * c * 1.25;             // z sRGB do liniowego + lekkie podbicie
+  }
+  void main(){
+    float r2 = dot(v, v);
+    if (r2 > 1.0) { gl_FragColor = vec4(0.); return; }
+    vec3 n = vec3(v, sqrt(1. - r2));
+    vec3 nb = rotY(n, -uRot);
+    float lat = asin(clamp(nb.y, -1., 1.)), lon = atan(nb.x, nb.z);
+    float rows = ${RROWS}.0, rowH = PI / rows;
+    float i = clamp(floor((lat + PI * 0.5) / rowH), 0., rows - 1.);
+    float latc = -PI * 0.5 + (i + 0.5) * rowH;
+    float cnt = max(6., floor(${RCOLS}.0 * cos(latc) + 0.5));
+    float off = h1(i + 1.7) * TAU, cw = TAU / cnt;
+    float x = mod(lon - off, TAU), j = floor(x / cw);
+    float lonc = off + (j + 0.5) * cw;
+    float id = i * 131. + j;
+    vec3 fb = vec3(cos(latc) * sin(lonc), sin(latc), cos(latc) * cos(lonc));
+    fb = normalize(fb + (vec3(h1(id), h1(id + 3.1), h1(id + 7.7)) - 0.5) * 0.035);  // lusterka lekko krzywo
+    vec3 fw = rotY(fb, uRot);
+    vec3 R = reflect(vec3(0., 0., -1.), fw);
+    float alb = 0.78 + 0.18 * h1(id + 11.3);
+    vec3 col = env(R) * alb * vec3(0.95, 0.97, 1.0);
+    for (int k = 0; k < 4; k++) {
+      float d = max(dot(R, uLd[k]), 0.);
+      col += uLc[k] * (pow(d, 260.) * 4.0 + pow(d, 24.) * 0.10) * (0.55 + uFlash * 1.1 + uLevel * 0.8);
+    }
+    // błyski lusterek w rytm
+    float hb = h1(id + uSeed);
+    if (hb < uShare) col += vec3(h1(hb * 91.), h1(hb * 53.), h1(hb * 17.)) * 0.4 * uBeat + uBeat * 0.6 * alb;
+    // fugi między lusterkami
+    float du = fract(x / cw), dv = (lat - (latc - rowH * 0.5)) / rowH;
+    float e = min(min(du, 1. - du) * cw * cos(lat), min(dv, 1. - dv) * rowH);
+    float gw = max(0.006, 1.2 * uPx);
+    float gm = smoothstep(gw * 0.6, gw * 1.6, e);
+    col = mix(vec3(0.012), col, gm) + (1. - gm) * gm * 0.25 * col;   // jaśniejsza krawędź fazki
+    col *= mix(0.5, 1.0, n.z);                                         // brzegi kuli ciemniejsze
+    col = col / (1. + col * 0.45);                                     // tone mapping
+    col = sqrt(col);                                                    // z powrotem do sRGB
+    float a = 1. - smoothstep(1. - 2.0 * uPx, 1., sqrt(r2));
+    gl_FragColor = vec4(col * a, a);
+  }`;
+  function sh(t, src) { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { console.warn(gl.getShaderInfoLog(s)); return null; } return s; }
+  const v = sh(gl.VERTEX_SHADER, vs), f = sh(gl.FRAGMENT_SHADER, fs);
+  if (!v || !f) return { ok: false };
+  const pr = gl.createProgram(); gl.attachShader(pr, v); gl.attachShader(pr, f); gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return { ok: false };
+  gl.useProgram(pr);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const ap = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 0, 0);
+  const U = {}; ['uRot', 'uBeat', 'uSeed', 'uShare', 'uFlash', 'uLevel', 'uHasEnv', 'uPx', 'uEnv'].forEach(k => U[k] = gl.getUniformLocation(pr, k));
+  U.uLc = gl.getUniformLocation(pr, 'uLc'); U.uLd = gl.getUniformLocation(pr, 'uLd');
+  gl.uniform3fv(U.uLd, new Float32Array(LDIRS.flat()));
+
+  let hasEnv = 0;
+  const tex = gl.createTexture();
+  function setEnv(img) {
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    hasEnv = 1;
+  }
+
+  function draw(cx, cy, R, k60) {
+    beatAmt *= Math.pow(0.86, k60);
+    const size = Math.max(2, Math.round(2 * R * DPR));
+    if (cv2.width !== size) { cv2.width = cv2.height = size; }
+    gl.viewport(0, 0, size, size);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    const lc = [];
+    for (let k = 0; k < 4; k++) lc.push(...hsl(hueFor(k * 0.25 + 0.1, k), satFor(95) / 100, 0.6));
+    gl.uniform3fv(U.uLc, new Float32Array(lc));
+    gl.uniform1f(U.uRot, rot); gl.uniform1f(U.uBeat, beatAmt); gl.uniform1f(U.uSeed, beatSeed);
+    gl.uniform1f(U.uShare, beatShare); gl.uniform1f(U.uFlash, flash); gl.uniform1f(U.uLevel, level);
+    gl.uniform1f(U.uHasEnv, hasEnv); gl.uniform1f(U.uPx, 1 / (R * DPR));
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(U.uEnv, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(cv2, cx - R, cy - R, 2 * R, 2 * R);
+
+    // iskry tam, gdzie lusterko odbija reflektor prosto w oko
+    const out = [], c = Math.cos(rot), s = Math.sin(rot);
+    for (const [la, lo] of cells) {
+      const bx = Math.cos(la) * Math.sin(lo), by = Math.sin(la), bz = Math.cos(la) * Math.cos(lo);
+      const nx = c * bx + s * bz, nz = -s * bx + c * bz, ny = by;
+      if (nz < 0.15) continue;
+      const rx = 2 * nz * nx, ry = 2 * nz * ny, rz = 2 * nz * nz - 1;
+      for (let k = 0; k < 4; k++) {
+        const L = LDIRS[k], d = rx * L[0] + ry * L[1] + rz * L[2];
+        if (d > 0.993) {
+          const st = Math.min(1, (d - 0.993) / 0.006) * (0.6 + flash * 0.6 + level * 0.6);
+          if (st > 0.3) out.push([cx + R * nx, cy - R * ny, Math.min(1, st), hueFor(k * 0.25 + 0.1, k)]);
+        }
+      }
+      if (out.length > 12) break;
+    }
+    return out;
+  }
+  return { ok: true, draw, setEnv };
+})();
+
 // ---------- rysowanie ----------
 const L = (() => { const v = [-0.5, 0.6, 0.62], m = Math.hypot(...v); return v.map(x => x / m); })();
 
@@ -197,10 +379,24 @@ function frame(now) {
 
   // tło
   ctx.globalCompositeOperation = 'source-over';
-  const bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * 0.85);
-  bg.addColorStop(0, `hsl(${hue},${satFor(45)}%,${7 + flash * 7 + level * 6}%)`);
-  bg.addColorStop(1, '#020205');
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  if (bgImg) {
+    // sceneria: obraz „cover” + lekki oddech w rytm muzyki
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    const z = 1.04 + flash * 0.012, iw = bgImg.naturalWidth, ih = bgImg.naturalHeight;
+    const sc = Math.max(W / iw, H / ih) * z, dw = iw * sc, dh = ih * sc;
+    ctx.globalAlpha = Math.min(1, 0.5 + flash * 0.3 + level * 0.25);
+    ctx.drawImage(bgImg, (W - dw) / 2, (H - dh) / 2 + Math.sin(rot * 0.7) * H * 0.006, dw, dh);
+    ctx.globalAlpha = 1;
+    const vg = ctx.createRadialGradient(cx, cy, R * 0.6, cx, cy, Math.max(W, H) * 0.8);
+    vg.addColorStop(0, 'rgba(0,0,0,0.15)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.7)');
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+  } else {
+    const bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * 0.85);
+    bg.addColorStop(0, `hsl(${hue},${satFor(45)}%,${7 + flash * 7 + level * 6}%)`);
+    bg.addColorStop(1, '#020205');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  }
 
   // plamki odbić
   ctx.globalCompositeOperation = 'lighter';
@@ -256,12 +452,14 @@ function frame(now) {
   ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, cy - R); ctx.stroke();
   ctx.fillStyle = '#333'; ctx.fillRect(cx - R * 0.08, cy - R - R * 0.07, R * 0.16, R * 0.1);
 
-  // kula
+  // kula — realistyczna (WebGL, odbicia sali); bez WebGL: wersja 2D
+  let sparkles = [];
+  if (GL.ok) sparkles = GL.draw(cx, cy, R, k60);
+  else {
   ctx.fillStyle = '#0c0c10';
   ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.2832); ctx.fill();
   ctx.save();
   ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.2832); ctx.clip();
-  const sparkles = [];
   ctx.lineWidth = 0.8; ctx.strokeStyle = 'rgba(0,0,0,.6)';
   for (const fc of facets) {
     const lac = (fc.la0 + fc.la1) / 2, loc = (fc.lo0 + fc.lo1) / 2 + rot;
@@ -299,6 +497,7 @@ function frame(now) {
   ctx.restore();
   ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.2832); ctx.stroke();
+  }
 
   // iskry
   ctx.globalCompositeOperation = 'lighter';
@@ -322,7 +521,7 @@ function frame(now) {
 
   // status
   if (mode === 'mic') statusEl.textContent = '🎤 Słucham · ' + (bpm ? bpm + ' BPM' : 'szukam rytmu…');
-  else if (mode === 'demo') statusEl.textContent = '✨ Demo · ' + Math.round(demoBpm) + ' BPM';
+  else if (mode === 'idle') statusEl.textContent = '🎤 Mikrofon wyłączony — zezwól na dostęp i odśwież stronę';
   meterBar.style.width = Math.min(100, level * 160) + '%';
 
   requestAnimationFrame(frame);
@@ -398,7 +597,6 @@ document.addEventListener('visibilitychange', () => {
 function setMode(m) {
   if (m !== 'mic' && micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; analyser = null; }
   mode = m;
-  document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
   startEl.style.display = 'none';
   keepAwake(); poke();
 }
@@ -420,28 +618,26 @@ async function startMic() {
     setMode('mic');
     showMsg('Słucham! Jeśli kula nie łapie rytmu, podgłośnij muzykę albo zwiększ czułość.', 5000);
   } catch (e) {
-    setMode('demo');
-    showMsg('Brak dostępu do mikrofonu. Zezwól przeglądarce na mikrofon (ikona kłódki obok adresu) i spróbuj ponownie. Na razie działa tryb demo — możesz też użyć „Stuknij w rytm”.', 12000);
+    setMode('idle');
+    showMsg('Brak dostępu do mikrofonu. Zezwól przeglądarce na mikrofon (ikona kłódki obok adresu) i odśwież stronę.', 12000);
   }
 }
 
 $('bMic').onclick = startMic;
-$('bDemo').onclick = () => setMode('demo');
-document.querySelector('[data-mode="mic"]').onclick = () => { if (mode !== 'mic') startMic(); };
-document.querySelector('[data-mode="demo"]').onclick = () => setMode('demo');
 
-$('bTap').onclick = () => {
-  const now = performance.now();
-  if (taps.length && now - taps[taps.length - 1] > 2000) taps.length = 0;
-  taps.push(now); if (taps.length > 6) taps.shift();
-  if (taps.length >= 2) {
-    const d = (taps[taps.length - 1] - taps[0]) / (taps.length - 1);
-    demoBpm = Math.max(50, Math.min(220, 60000 / d));
-  }
-  if (mode !== 'demo') setMode('demo');
-  nextDemoBeat = now + 60000 / demoBpm;
-  onBeat(1);
-};
+// wybór scenerii: kafelki na ekranie startowym + lista w panelu
+const locsEl = $('locs'), locSel = $('locSel');
+for (const [id, name] of LOCS) {
+  const b = document.createElement('button');
+  b.className = 'loc'; b.dataset.loc = id;
+  b.style.backgroundImage = `url(kula-${id}.jpg)`;
+  b.innerHTML = `<span>${name}</span>`;
+  b.onclick = () => setLoc(id);
+  locsEl.appendChild(b);
+  const o = document.createElement('option'); o.value = id; o.textContent = name; locSel.appendChild(o);
+}
+locSel.onchange = () => setLoc(locSel.value);
+setLoc(loc);
 
 document.querySelectorAll('[data-pal]').forEach(b => b.onclick = () => {
   pal = b.dataset.pal;
