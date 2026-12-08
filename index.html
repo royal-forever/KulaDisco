@@ -52,7 +52,7 @@ input[type=range]{width:110px;accent-color:#fff}
     <button data-pal="bialy">Białe</button>
   </div>
   <div class="row">
-    <label>Czułość <input id="sens" type="range" min="1" max="10" value="6"></label>
+    <label>Czułość <input id="sens" type="range" min="1" max="10" value="7"></label>
     <label>Obroty <input id="spd" type="range" min="0" max="10" value="4"></label>
     <button id="bFs">⛶ Pełny ekran</button>
   </div>
@@ -78,7 +78,7 @@ addEventListener('resize', resize); resize();
 let mode = null;            // 'mic' | 'demo' | null
 let pal = 'tecza';
 let audioCtx = null, analyser = null, freq = null, micStream = null;
-let bass = 0, mid = 0, treble = 0, level = 0;
+let bass = 0, mid = 0, treble = 0, level = 0, peakBass = 0.05, prevBass = 0;
 let flash = 0, hue = 280, beatCount = 0, lastBeat = 0, rot = 0, spinKick = 0, beamT = 0;
 const bassHist = [], beatTimes = [], taps = [];
 let bpm = 0, demoBpm = 120, nextDemoBeat = 0;
@@ -149,13 +149,21 @@ function bandAvg(lo, hi) {
 function analyse(now) {
   if (mode === 'mic' && analyser) {
     analyser.getByteFrequencyData(freq);
-    bass = bandAvg(35, 150); mid = bandAvg(300, 2000); treble = bandAvg(3500, 10000);
-    bassHist.push(bass); if (bassHist.length > 45) bassHist.shift();
+    const rawBass = bandAvg(35, 150);
+    mid = bandAvg(300, 2000); treble = bandAvg(3500, 10000);
+    // automatyczne wzmocnienie: dzielimy przez powoli opadający szczyt,
+    // dzięki czemu cichy mikrofon (PC, laptop) działa jak głośny
+    peakBass = Math.max(rawBass, peakBass * 0.997, 0.02);
+    bass = rawBass / peakBass;
+    // nagły przyrost basu (flux) — lepiej łapie stopę niż sama głośność
+    const flux = Math.max(0, bass - prevBass); prevBass = bass;
+    bassHist.push(bass); if (bassHist.length > 43) bassHist.shift();
     const avg = bassHist.reduce((a, b) => a + b, 0) / bassHist.length;
     const sens = +sensEl.value;
-    const k = 1.65 - sens * 0.055;      // 1.6 … 1.1
-    const minE = 0.30 - sens * 0.022;   // 0.28 … 0.08
-    if (bass > avg * k && bass > minE && now - lastBeat > 270)
+    const k = 1.5 - sens * 0.045;       // 1.455 … 1.05
+    const minFlux = 0.16 - sens * 0.014; // 0.146 … 0.02
+    const minGap = 300 - sens * 8;       // 292 … 220 ms
+    if (rawBass > 0.015 && bass > avg * k && flux > minFlux && now - lastBeat > minGap)
       onBeat(Math.min(1.5, (bass - avg) / (avg + 0.05) * 2 + 0.5));
   } else if (mode === 'demo') {
     const per = 60000 / demoBpm;
@@ -408,7 +416,7 @@ async function startMic() {
     analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.55;
     src.connect(analyser);
     freq = new Uint8Array(analyser.frequencyBinCount);
-    bassHist.length = 0; beatTimes.length = 0; bpm = 0;
+    bassHist.length = 0; beatTimes.length = 0; bpm = 0; peakBass = 0.05; prevBass = 0;
     setMode('mic');
     showMsg('Słucham! Jeśli kula nie łapie rytmu, podgłośnij muzykę albo zwiększ czułość.', 5000);
   } catch (e) {
