@@ -30,6 +30,8 @@ input[type=range]{width:110px;accent-color:#fff}
 #locs .loc.on{background-color:#222;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #fff,0 0 18px rgba(255,255,255,.5)}
 select{font:inherit;font-size:14px;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:7px 12px}
 select option{color:#000}
+#credit{position:fixed;left:10px;bottom:6px;font-size:11px;opacity:.6;z-index:6;color:#fff;text-decoration:none;text-shadow:0 0 3px #000}
+#credit[href]:hover{opacity:1;text-decoration:underline}
 #start p.note{max-width:520px;font-size:13px;line-height:1.5;opacity:.8;margin-top:4px}
 #start p.note span{opacity:.75;font-size:12px}
 #start p.count{margin:0;min-height:20px}
@@ -46,10 +48,11 @@ select option{color:#000}
   <input id="photo" type="file" accept="image/*" hidden>
   <button id="bMic">🎤 Start</button>
   <p id="cnt" class="count"><img alt="visits" height="20" src="https://visitor-badge.laobi.icu/badge?page_id=royal-forever.KulaDisco&left_text=%F0%9F%AA%A9%20visits&left_color=%23222222&right_color=%23c026d3"></p>
-  <p class="note">🔒 No personal data is collected — only an anonymous visit counter. If you like it, donate 1 unit of your local currency to somebody who needs it. Enjoy :-)</p>
+  <p class="note">🔒 No personal data is collected — only an anonymous visit counter. City photos from Unsplash, credited to their authors. If you like it, donate 1 unit of your local currency to somebody who needs it. Enjoy :-)</p>
 </div>
 
 <div id="msg"></div>
+<a id="credit" target="_blank" rel="noopener"></a>
 
 <div id="ui" class="hidden">
   <div id="status"></div>
@@ -102,18 +105,32 @@ const PALS = { cieple: [0, 16, 32, 46, 330], zimne: [175, 195, 215, 245, 275] };
 const BGF = { cieple: 'sepia(0.9) saturate(1.6) hue-rotate(-10deg)', zimne: 'grayscale(0.5) sepia(0.5) hue-rotate(165deg) saturate(1.6)', bialy: 'grayscale(0.9) brightness(1.05)' };
 
 // ---------- scenerie (obrazy wygenerowane w Leonardo.Ai: kula-<id>.jpg) ----------
+// prawdziwe zdjęcia z Unsplash (licencja Unsplash — darmowe użycie), ładowane z ich CDN
+const U = id => 'https://images.unsplash.com/' + id;
 const LOCS = [
-  ['klub', '🪩 Nightclub'], ['koloseum', '🏛️ Colosseum, Rome'], ['warszawa', '🇵🇱 Warsaw'],
-  ['lasvegas', '🎰 Las Vegas'], ['timessquare', '🗽 Times Square'], ['paryz', '🗼 Paris'],
-  ['londyn', '🎡 London'], ['tokio', '🏙️ Tokyo']
+  ['klub', '🪩 Nightclub', 'kula-klub.jpg', 'AI · Leonardo'],
+  ['koloseum', '🏛️ Rome', U('photo-1552832230-c0197dd311b5'), 'David Köhler', 'colosseum-arena-photography-VFRTXGw1VjU'],
+  ['warszawa', '🇵🇱 Warsaw', U('photo-1558255913-10d884dfb860'), 'Elijah G', 'lighted-buildings-during-nighttime-1EIRd8ExY4E'],
+  ['paryz', '🗼 Paris', U('photo-1789163798825-013aa726a6d3'), 'Ali Aziz', 'eiffel-tower-on-seine-in-paris-YV5hR51PkcM'],
+  ['londyn', '🎡 London', U('photo-1461906903741-bf21de16ae85'), 'David Dibert', 'timelapse-photo-of-elizabeth-tower-POYDluw0tyw'],
+  ['lasvegas', '🎰 Las Vegas', U('photo-1581351721010-8cf859cb14a4'), 'Julian Paefgen', 'city-with-lights-turned-on-during-night-time-uxU_jyu9e7U'],
+  ['timessquare', '🗽 New York', U('photo-1503179008861-d1e2b41f8bec'), 'Andrae Ricketts', 'new-york-times-square-0_la3_Slfwk'],
+  ['rio', '🇧🇷 Rio de Janeiro', U('photo-1700674843611-a54f29244a2b'), 'gustavo nacht', 'an-aerial-view-of-a-city-at-night-DqwmKQJP5J8'],
+  ['kapsztad', '🇿🇦 Cape Town', U('photo-1562590980-1bfb0699efd9'), 'pixelperfektion', 'gray-high-rise-buildings-frHqpHZUa2g'],
+  ['delhi', '🇮🇳 Delhi', U('photo-1597836228657-d61e739df51b'), 'shubham dhiman', 'white-concrete-arch-during-night-time-ykbpWdmF2R8'],
+  ['tokio', '🏙️ Tokyo', U('photo-1547981609-ad4e1dde4d41'), 'Ling Tang', 'cars-on-road-at-night-time--rffNTF8CYA'],
+  ['sydney', '🇦🇺 Sydney', U('photo-1523501554165-c565e1629690'), 'Photoholgic', 'sydney-opera-house-australia-MvEuQRRRUIo']
 ];
+const LOC = Object.fromEntries(LOCS.map(l => [l[0], { name: l[1], src: l[2], by: l[3], page: l[4] }]));
+const big = src => src.startsWith('http') ? src + '?w=1920&q=80&fm=jpg&fit=max' : src;
+const thumb = src => src.startsWith('http') ? src + '?w=400&q=60&fm=jpg&fit=max' : src;
 // kadrowanie: przesunięcie obrazu (ułamek ekranu), żeby zabytek nie chował się za kulą
-const FOCUS = { paryz: { ox: 0.27, oy: 0.04 }, timessquare: { ox: 0.24 }, lasvegas: { ox: 0.22 }, warszawa: { oy: 0.16 } };
+const FOCUS = { warszawa: { ox: 0.24 }, delhi: { ox: 0.24 }, rio: { ox: -0.12 } };
 let loc = 'koloseum', bgImg = null;
 try { const s = localStorage.getItem('kulaLoc'); if (LOCS.some(l => l[0] === s)) loc = s; } catch (e) {}
 const imgCache = {};
 function locImg(id) {
-  if (!imgCache[id]) { const im = new Image(); im.src = 'kula-' + id + '.jpg'; imgCache[id] = im; }
+  if (!imgCache[id]) { const im = new Image(); im.crossOrigin = 'anonymous'; im.src = big(LOC[id].src); imgCache[id] = im; }
   return imgCache[id];
 }
 function setLoc(id) {
@@ -125,6 +142,13 @@ function setLoc(id) {
   if (im.complete && im.naturalWidth) ready(); else im.addEventListener('load', ready, { once: true });
   document.querySelectorAll('#locs .loc').forEach(b => b.classList.toggle('on', b.dataset.loc === id));
   const sel = document.getElementById('locSel'); if (sel) sel.value = id;
+  const cr = document.getElementById('credit');
+  if (cr) {
+    const L = LOC[id];
+    if (id === 'custom' || !L) { cr.textContent = ''; cr.removeAttribute('href'); }
+    else if (!L.page) { cr.textContent = '🎨 ' + L.by; cr.removeAttribute('href'); }
+    else { cr.textContent = '📷 Photo: ' + L.by + ' / Unsplash'; cr.href = 'https://unsplash.com/photos/' + L.page + '?utm_source=disco_ball&utm_medium=referral'; }
+  }
 }
 
 // ---------- fasetki kuli ----------
@@ -659,7 +683,7 @@ const locsEl = $('locs'), locSel = $('locSel');
 for (const [id, name] of LOCS) {
   const b = document.createElement('button');
   b.className = 'loc'; b.dataset.loc = id;
-  b.style.backgroundImage = `url(kula-${id}.jpg)`;
+  b.style.backgroundImage = `url(${thumb(LOC[id].src)})`;
   b.innerHTML = `<span>${name}</span>`;
   b.onclick = () => setLoc(id);
   locsEl.appendChild(b);
