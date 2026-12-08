@@ -41,9 +41,10 @@ select option{color:#000}
 @media (max-width:600px){#locs{grid-template-columns:repeat(2,1fr)}#locs .loc{height:72px;font-size:13px}#start h1{font-size:26px}#start p{font-size:14px}#ui .row{gap:6px}button{font-size:14px;padding:8px 12px}input[type=range]{width:90px}}
 #credit{position:fixed;left:10px;bottom:6px;font-size:11px;opacity:.6;z-index:3;color:#fff;text-decoration:none;text-shadow:0 0 3px #000}
 #credit[href]:hover{opacity:1;text-decoration:underline}
-#start p.note{max-width:520px;font-size:13px;line-height:1.5;opacity:.8;margin-top:4px}
+#start p.note{max-width:560px;font-size:13px;line-height:1.5;opacity:.8;margin-top:4px}
 #start p.note span{opacity:.75;font-size:12px}
 #start p.count{margin:0;min-height:20px}
+#start p.note.top{margin:0 0 4px;padding:8px 12px;border-radius:12px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15)}
 #start p.count img{height:20px;border-radius:4px;display:inline-block}
 </style>
 </head>
@@ -53,12 +54,12 @@ select option{color:#000}
 <div id="start">
   <h1>🪩 Disco Ball</h1>
   <p>Pick a party venue, play music on a speaker or TV — the disco ball listens through your microphone and flashes to the beat.</p>
+  <p id="cnt" class="count"><img alt="visits" height="20" src="https://visitor-badge.laobi.icu/badge?page_id=royal-forever.KulaDisco&left_text=%F0%9F%AA%A9%20visits&left_color=%23222222&right_color=%23c026d3"></p>
+  <p class="note top">🔒 No personal data is collected — only an anonymous visit counter. City photos from Unsplash, credited to their authors. If you like it, donate 1 unit of your local currency to somebody who needs it. Enjoy :-)</p>
   <div id="locs"></div>
   <input id="photo" type="file" accept="image/*" hidden>
   <button id="bMic">🎤 Start</button>
   <button id="bTv" class="small">📺 TV / Projector</button>
-  <p id="cnt" class="count"><img alt="visits" height="20" src="https://visitor-badge.laobi.icu/badge?page_id=royal-forever.KulaDisco&left_text=%F0%9F%AA%A9%20visits&left_color=%23222222&right_color=%23c026d3"></p>
-  <p class="note">🔒 No personal data is collected — only an anonymous visit counter. City photos from Unsplash, credited to their authors. If you like it, donate 1 unit of your local currency to somebody who needs it. Enjoy :-)</p>
 </div>
 
 <div id="msg"></div>
