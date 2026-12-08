@@ -30,7 +30,16 @@ input[type=range]{width:110px;accent-color:#fff}
 #locs .loc.on{background-color:#222;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #fff,0 0 18px rgba(255,255,255,.5)}
 select{font:inherit;font-size:14px;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:7px 12px}
 select option{color:#000}
-#credit{position:fixed;left:10px;bottom:6px;font-size:11px;opacity:.6;z-index:6;color:#fff;text-decoration:none;text-shadow:0 0 3px #000}
+#start button.small{font-size:14px;padding:8px 16px;min-width:0;opacity:.85}
+#tv{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:16px}
+#tv[hidden]{display:none}
+#tv .box{background:#16161f;border:1px solid rgba(255,255,255,.2);border-radius:16px;padding:18px 20px;max-width:460px;width:100%;max-height:90vh;overflow:auto;font-size:15px;line-height:1.5}
+#tv h2{margin:0 0 10px;font-size:20px}
+#tv h3{margin:12px 0 4px;font-size:15px}
+#tv ol{margin:0;padding-left:20px}
+#tv .tip{opacity:.8;font-size:13px}
+@media (max-width:600px){#locs{grid-template-columns:repeat(2,1fr)}#locs .loc{height:72px;font-size:13px}#start h1{font-size:26px}#start p{font-size:14px}#ui .row{gap:6px}button{font-size:14px;padding:8px 12px}input[type=range]{width:90px}}
+#credit{position:fixed;left:10px;bottom:6px;font-size:11px;opacity:.6;z-index:3;color:#fff;text-decoration:none;text-shadow:0 0 3px #000}
 #credit[href]:hover{opacity:1;text-decoration:underline}
 #start p.note{max-width:520px;font-size:13px;line-height:1.5;opacity:.8;margin-top:4px}
 #start p.note span{opacity:.75;font-size:12px}
@@ -47,12 +56,21 @@ select option{color:#000}
   <div id="locs"></div>
   <input id="photo" type="file" accept="image/*" hidden>
   <button id="bMic">🎤 Start</button>
+  <button id="bTv" class="small">📺 TV / Projector</button>
   <p id="cnt" class="count"><img alt="visits" height="20" src="https://visitor-badge.laobi.icu/badge?page_id=royal-forever.KulaDisco&left_text=%F0%9F%AA%A9%20visits&left_color=%23222222&right_color=%23c026d3"></p>
   <p class="note">🔒 No personal data is collected — only an anonymous visit counter. City photos from Unsplash, credited to their authors. If you like it, donate 1 unit of your local currency to somebody who needs it. Enjoy :-)</p>
 </div>
 
 <div id="msg"></div>
 <a id="credit" target="_blank" rel="noopener"></a>
+<div id="tv" hidden>
+  <div class="box">
+    <h2>📺 Show on TV or projector</h2>
+    <div id="tvSteps"></div>
+    <p class="tip">💡 Keep the phone near the speaker — its microphone hears the music, the TV shows the disco ball.</p>
+    <div class="row"><button id="tvGo">▶ Start in landscape fullscreen</button><button id="tvClose">Close</button></div>
+  </div>
+</div>
 
 <div id="ui" class="hidden">
   <div id="status"></div>
@@ -70,6 +88,7 @@ select option{color:#000}
     <label>Sensitivity <input id="sens" type="range" min="1" max="10" value="7"></label>
     <label>Spin <input id="spd" type="range" min="0" max="10" value="4"></label>
     <button id="bFs">⛶ Fullscreen</button>
+    <button id="bTv2">📺 TV</button>
   </div>
 </div>
 
@@ -610,6 +629,7 @@ async function enterCinema() {
     if (el.requestFullscreen) { await el.requestFullscreen({ navigationUI: 'hide' }); ok = true; }
     else if (el.webkitRequestFullscreen) { el.webkitRequestFullscreen(); ok = true; }
   } catch (e) {}
+  try { if (ok && screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch (e) {}
   if (!ok && !window.navigator.standalone && /iPhone|iPod/.test(navigator.userAgent))
     showMsg('iPhone does not let websites hide the Safari bar. For true fullscreen: Share → “Add to Home Screen” and open the disco ball from its icon. Exit: double-tap.', 7000);
   else showMsg('Fullscreen — double-tap to exit', 2200);
@@ -621,6 +641,7 @@ function exitCinema() {
     else if (document.webkitFullscreenElement) document.webkitExitFullscreen();
   } catch (e) {}
   msgEl.style.display = 'none';
+  try { screen.orientation && screen.orientation.unlock && screen.orientation.unlock(); } catch (e) {}
   poke();
 }
 const fsChange = () => { if (cinema && !document.fullscreenElement && !document.webkitFullscreenElement) { cinema = false; poke(); } };
@@ -724,6 +745,29 @@ document.querySelectorAll('[data-pal]').forEach(b => b.onclick = () => {
 });
 
 $('bFs').onclick = enterCinema;
+
+// ---------- TV / rzutnik ----------
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isAndroid = /Android/.test(navigator.userAgent);
+const TV_STEPS = {
+  ios: ['<h3>iPhone / iPad → AirPlay</h3><ol><li>Make sure the phone and the TV (Apple TV or AirPlay TV: Samsung, LG, Sony…) are on the same Wi-Fi.</li><li>Open <b>Control Center</b> (swipe down from the top-right corner).</li><li>Tap <b>Screen Mirroring</b> and choose your TV.</li><li>Turn the phone sideways, then tap the button below.</li></ol>'],
+  android: ['<h3>Android → Cast / Smart View</h3><ol><li>Phone and TV (Chromecast, Google TV or Smart TV) on the same Wi-Fi.</li><li>Swipe down twice from the top of the screen to open <b>Quick Settings</b>.</li><li>Tap <b>Smart View</b> (Samsung), <b>Cast</b> or <b>Screen cast</b> and choose your TV.</li><li>Tap the button below — the ball goes fullscreen in landscape.</li></ol>'],
+  desktop: ['<h3>Computer → TV / projector</h3><ol><li><b>Cable:</b> connect an HDMI cable to the TV or projector and press <b>Win + P</b> → Duplicate (Mac: mirroring in Display settings).</li><li><b>Chromecast:</b> in Chrome open the menu ⋮ → <b>Cast…</b> → choose the device → Sources: Cast tab.</li><li>Tap the button below to go fullscreen.</li></ol>'],
+  extra: '<h3>Projector without Wi-Fi?</h3><p>Use an HDMI adapter: USB-C → HDMI (Android, new iPhones) or Lightning → HDMI (older iPhones).</p>'
+};
+function openTv() {
+  const k = isIOS ? 'ios' : isAndroid ? 'android' : 'desktop';
+  $('tvSteps').innerHTML = TV_STEPS[k][0] + TV_STEPS.extra;
+  $('tv').hidden = false;
+}
+$('bTv').onclick = openTv;
+$('bTv2').onclick = openTv;
+$('tvClose').onclick = () => { $('tv').hidden = true; };
+$('tvGo').onclick = async () => {
+  $('tv').hidden = true;
+  await enterCinema();               // najpierw pełny ekran (wymaga świeżego kliknięcia)
+  if (!mode) startMic();
+};
 })();
 </script>
 </body>
