@@ -24,10 +24,10 @@ input[type=range]{width:110px;accent-color:#fff}
 #start p{margin:0 0 6px;opacity:.85;max-width:340px;font-size:15px;line-height:1.45}
 #start button{font-size:17px;padding:13px 22px;min-width:250px}
 #start{overflow-y:auto;justify-content:flex-start;padding-top:max(24px,6vh)}
-#locs{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;width:min(92vw,720px)}
+#locs{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;width:100%;max-width:720px;box-sizing:border-box}
 #locs .loc{position:relative;min-width:0;padding:0;height:84px;border-radius:14px;overflow:hidden;background:#222 center/cover no-repeat;border:2px solid rgba(255,255,255,.2);font-size:14px;font-weight:600;display:flex;align-items:flex-end;justify-content:center}
 #locs .loc span{width:100%;padding:18px 6px 6px;background:linear-gradient(transparent,rgba(0,0,0,.85))}
-#locs .loc.on{border-color:#fff;box-shadow:0 0 0 2px #fff,0 0 18px rgba(255,255,255,.5)}
+#locs .loc.on{background-color:#222;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #fff,0 0 18px rgba(255,255,255,.5)}
 select{font:inherit;font-size:14px;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:7px 12px}
 select option{color:#000}
 </style>
@@ -91,6 +91,8 @@ let bpm = 0, demoBpm = 120, nextDemoBeat = 0;
 let beams = [];
 
 const PALS = { cieple: [0, 16, 32, 46, 330], zimne: [175, 195, 215, 245, 275] };
+// filtr tła dla palet (Tęcza = oryginalne kolory scenerii)
+const BGF = { cieple: 'sepia(0.9) saturate(1.6) hue-rotate(-10deg)', zimne: 'grayscale(0.5) sepia(0.5) hue-rotate(165deg) saturate(1.6)', bialy: 'grayscale(0.9) brightness(1.05)' };
 
 // ---------- scenerie (obrazy wygenerowane w Leonardo.Ai: kula-<id>.jpg) ----------
 const LOCS = [
@@ -98,6 +100,8 @@ const LOCS = [
   ['lasvegas', '🎰 Las Vegas'], ['timessquare', '🗽 Times Square'], ['paryz', '🗼 Paryż'],
   ['londyn', '🎡 Londyn'], ['tokio', '🏙️ Tokio']
 ];
+// kadrowanie: przesunięcie obrazu (ułamek ekranu), żeby zabytek nie chował się za kulą
+const FOCUS = { paryz: { ox: 0.27, oy: 0.04 }, timessquare: { ox: 0.24 }, lasvegas: { ox: 0.22 }, warszawa: { oy: 0.16 } };
 let loc = 'koloseum', bgImg = null;
 try { const s = localStorage.getItem('kulaLoc'); if (LOCS.some(l => l[0] === s)) loc = s; } catch (e) {}
 const imgCache = {};
@@ -142,6 +146,8 @@ function hueFor(seed, k) {
   const a = PALS[pal]; return a[(k + beatCount) % a.length];
 }
 const satFor = s => pal === 'bialy' ? 0 : s;
+// główny odcień sceny zgodny z paletą (poświata, tło, błysk)
+const palHue = () => PALS[pal] ? PALS[pal][beatCount % PALS[pal].length] : hue;
 
 // ---------- beat ----------
 function onBeat(strength = 1) {
@@ -240,7 +246,7 @@ const GL = (() => {
   const fs = `precision highp float;
   varying vec2 v;
   uniform float uRot, uBeat, uSeed, uShare, uFlash, uLevel, uHasEnv, uPx;
-  uniform vec3 uLc[4]; uniform vec3 uLd[4];
+  uniform vec3 uLc[4]; uniform vec3 uLd[4]; uniform vec3 uBc[4]; uniform vec3 uTint; uniform float uTintAmt;
   uniform sampler2D uEnv;
   const float PI = 3.14159265, TAU = 6.2831853;
   float h1(float x){ return fract(sin(x * 12.9898) * 43758.5453); }
@@ -277,14 +283,21 @@ const GL = (() => {
     vec3 fw = rotY(fb, uRot);
     vec3 R = reflect(vec3(0., 0., -1.), fw);
     float alb = 0.78 + 0.18 * h1(id + 11.3);
-    vec3 col = env(R) * alb * vec3(0.95, 0.97, 1.0);
+    vec3 e = env(R);
+    float lum = dot(e, vec3(0.3, 0.59, 0.11));
+    e = mix(e, uTint * lum * 1.5, uTintAmt);           // paleta barwi odbicia
+    vec3 col = e * alb * vec3(0.95, 0.97, 1.0);
     for (int k = 0; k < 4; k++) {
       float d = max(dot(R, uLd[k]), 0.);
       col += uLc[k] * (pow(d, 260.) * 4.0 + pow(d, 24.) * 0.10) * (0.55 + uFlash * 1.1 + uLevel * 0.8);
     }
     // błyski lusterek w rytm
     float hb = h1(id + uSeed);
-    if (hb < uShare) col += vec3(h1(hb * 91.), h1(hb * 53.), h1(hb * 17.)) * 0.4 * uBeat + uBeat * 0.6 * alb;
+    if (hb < uShare) {
+      float hc = h1(id * 1.37 + uSeed * 0.71);
+      vec3 bc = hc < 0.25 ? uBc[0] : hc < 0.5 ? uBc[1] : hc < 0.75 ? uBc[2] : uBc[3];
+      col += bc * 1.3 * uBeat + uBeat * 0.25 * alb;
+    }
     // fugi między lusterkami
     float du = fract(x / cw), dv = (lat - (latc - rowH * 0.5)) / rowH;
     float e = min(min(du, 1. - du) * cw * cos(lat), min(dv, 1. - dv) * rowH);
@@ -309,6 +322,7 @@ const GL = (() => {
   const ap = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 0, 0);
   const U = {}; ['uRot', 'uBeat', 'uSeed', 'uShare', 'uFlash', 'uLevel', 'uHasEnv', 'uPx', 'uEnv'].forEach(k => U[k] = gl.getUniformLocation(pr, k));
   U.uLc = gl.getUniformLocation(pr, 'uLc'); U.uLd = gl.getUniformLocation(pr, 'uLd');
+  ['uBc', 'uTint', 'uTintAmt'].forEach(k => U[k] = gl.getUniformLocation(pr, k));
   gl.uniform3fv(U.uLd, new Float32Array(LDIRS.flat()));
 
   let hasEnv = 0;
@@ -332,6 +346,11 @@ const GL = (() => {
     const lc = [];
     for (let k = 0; k < 4; k++) lc.push(...hsl(hueFor(k * 0.25 + 0.1, k), satFor(95) / 100, 0.6));
     gl.uniform3fv(U.uLc, new Float32Array(lc));
+    const bc = [];
+    for (let k = 0; k < 4; k++) bc.push(...hsl(hueFor(k * 0.25 + 0.05, k + 2), satFor(95) / 100, pal === 'bialy' ? 0.85 : 0.6));
+    gl.uniform3fv(U.uBc, new Float32Array(bc));
+    const T = { tecza: [[1, 1, 1], 0], cieple: [hsl(28, 0.95, 0.55), 0.75], zimne: [hsl(205, 0.95, 0.55), 0.75], bialy: [[1, 1, 1], 1] }[pal];
+    gl.uniform3fv(U.uTint, new Float32Array(T[0])); gl.uniform1f(U.uTintAmt, T[1]);
     gl.uniform1f(U.uRot, rot); gl.uniform1f(U.uBeat, beatAmt); gl.uniform1f(U.uSeed, beatSeed);
     gl.uniform1f(U.uShare, beatShare); gl.uniform1f(U.uFlash, flash); gl.uniform1f(U.uLevel, level);
     gl.uniform1f(U.uHasEnv, hasEnv); gl.uniform1f(U.uPx, 1 / (R * DPR));
@@ -369,6 +388,7 @@ function frame(now) {
   const dt = Math.min(50, now - lastFrame); lastFrame = now;
   const k60 = dt / 16.67;
   analyse(now);
+  const ph = palHue();
   // równomierny obrót: stała prędkość, niezależna od muzyki i liczby klatek
   const spdV = +spdEl.value;
   rot += (0.00006 + spdV * 0.0001) * dt;
@@ -382,18 +402,20 @@ function frame(now) {
   if (bgImg) {
     // sceneria: obraz „cover” + lekki oddech w rytm muzyki
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
-    const z = 1.04 + flash * 0.012, iw = bgImg.naturalWidth, ih = bgImg.naturalHeight;
-    const sc = Math.max(W / iw, H / ih) * z, dw = iw * sc, dh = ih * sc;
+    const z = 1, iw = bgImg.naturalWidth, ih = bgImg.naturalHeight;
+    const fo = FOCUS[loc] || {}, ox = fo.ox || 0, oy = fo.oy || 0;
+    const sc = Math.max(W * (1 + 2 * Math.abs(ox)) / iw, H * (1 + 2 * Math.abs(oy)) / ih) * z, dw = iw * sc, dh = ih * sc;
     ctx.globalAlpha = Math.min(1, 0.5 + flash * 0.3 + level * 0.25);
-    ctx.drawImage(bgImg, (W - dw) / 2, (H - dh) / 2 + Math.sin(rot * 0.7) * H * 0.006, dw, dh);
-    ctx.globalAlpha = 1;
+    ctx.filter = BGF[pal] || 'none';
+    ctx.drawImage(bgImg, (W - dw) / 2 + ox * W, (H - dh) / 2 + oy * H, dw, dh);
+    ctx.filter = 'none'; ctx.globalAlpha = 1;
     const vg = ctx.createRadialGradient(cx, cy, R * 0.6, cx, cy, Math.max(W, H) * 0.8);
     vg.addColorStop(0, 'rgba(0,0,0,0.15)');
     vg.addColorStop(1, 'rgba(0,0,0,0.7)');
     ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
   } else {
     const bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * 0.85);
-    bg.addColorStop(0, `hsl(${hue},${satFor(45)}%,${7 + flash * 7 + level * 6}%)`);
+    bg.addColorStop(0, `hsl(${ph},${satFor(45)}%,${7 + flash * 7 + level * 6}%)`);
     bg.addColorStop(1, '#020205');
     ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
   }
@@ -442,8 +464,8 @@ function frame(now) {
 
   // poświata kuli
   const glow = ctx.createRadialGradient(cx, cy, R * 0.8, cx, cy, R * 2.4);
-  glow.addColorStop(0, `hsla(${hue},${satFor(100)}%,60%,${0.12 + flash * 0.3 + level * 0.15})`);
-  glow.addColorStop(1, `hsla(${hue},${satFor(100)}%,50%,0)`);
+  glow.addColorStop(0, `hsla(${ph},${satFor(100)}%,60%,${0.12 + flash * 0.3 + level * 0.15})`);
+  glow.addColorStop(1, `hsla(${ph},${satFor(100)}%,50%,0)`);
   ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy, R * 2.4, 0, 6.2832); ctx.fill();
 
   // linka
@@ -514,7 +536,7 @@ function frame(now) {
 
   // błysk całego ekranu
   if (flash > 0.05) {
-    ctx.fillStyle = `hsla(${hue},${satFor(100)}%,60%,${flash * 0.05})`;
+    ctx.fillStyle = `hsla(${ph},${satFor(100)}%,60%,${flash * 0.05})`;
     ctx.fillRect(0, 0, W, H);
   }
   ctx.globalCompositeOperation = 'source-over';
