@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="pl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Kula Disco</title>
+<title>Disco Ball</title>
 <style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:-apple-system,system-ui,sans-serif;color:#fff;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
@@ -38,12 +38,11 @@ select option{color:#000}
 <canvas id="c"></canvas>
 
 <div id="start">
-  <h1>🪩 Kula Disco</h1>
-  <p>Wybierz miejsce imprezy, puść muzykę w YouTube Music na głośniku albo telewizorze — kula słucha przez mikrofon i miga w rytm.</p>
+  <h1>🪩 Disco Ball</h1>
+  <p>Pick a party venue, play music on a speaker or TV — the disco ball listens through your microphone and flashes to the beat.</p>
   <div id="locs"></div>
   <button id="bMic">🎤 Start</button>
-  <p class="note">🔒 Nie zbieramy żadnych danych. Jeśli Ci się podoba — przekaż 1 zł komuś, kto tego potrzebuje. Miłej zabawy :-)<br>
-  <span>No data is collected. If you like it, donate 1 unit of your local currency to somebody who needs it. Enjoy :-)</span></p>
+  <p class="note">🔒 No data is collected. If you like it, donate 1 unit of your local currency to somebody who needs it. Enjoy :-)</p>
 </div>
 
 <div id="msg"></div>
@@ -52,18 +51,18 @@ select option{color:#000}
   <div id="status"></div>
   <div id="meter"><i id="meterBar"></i></div>
   <div class="row">
-    <label>Miejsce <select id="locSel"></select></label>
+    <label>Venue <select id="locSel"></select></label>
   </div>
   <div class="row">
-    <button data-pal="tecza" class="on">Tęcza</button>
-    <button data-pal="cieple">Ciepłe</button>
-    <button data-pal="zimne">Zimne</button>
-    <button data-pal="bialy">Białe</button>
+    <button data-pal="tecza" class="on">Rainbow</button>
+    <button data-pal="cieple">Warm</button>
+    <button data-pal="zimne">Cool</button>
+    <button data-pal="bialy">White</button>
   </div>
   <div class="row">
-    <label>Czułość <input id="sens" type="range" min="1" max="10" value="7"></label>
-    <label>Obroty <input id="spd" type="range" min="0" max="10" value="4"></label>
-    <button id="bFs">⛶ Pełny ekran</button>
+    <label>Sensitivity <input id="sens" type="range" min="1" max="10" value="7"></label>
+    <label>Spin <input id="spd" type="range" min="0" max="10" value="4"></label>
+    <button id="bFs">⛶ Fullscreen</button>
   </div>
 </div>
 
@@ -100,9 +99,9 @@ const BGF = { cieple: 'sepia(0.9) saturate(1.6) hue-rotate(-10deg)', zimne: 'gra
 
 // ---------- scenerie (obrazy wygenerowane w Leonardo.Ai: kula-<id>.jpg) ----------
 const LOCS = [
-  ['klub', '🪩 Klub'], ['koloseum', '🏛️ Koloseum, Rzym'], ['warszawa', '🇵🇱 Warszawa'],
-  ['lasvegas', '🎰 Las Vegas'], ['timessquare', '🗽 Times Square'], ['paryz', '🗼 Paryż'],
-  ['londyn', '🎡 Londyn'], ['tokio', '🏙️ Tokio']
+  ['klub', '🪩 Nightclub'], ['koloseum', '🏛️ Colosseum, Rome'], ['warszawa', '🇵🇱 Warsaw'],
+  ['lasvegas', '🎰 Las Vegas'], ['timessquare', '🗽 Times Square'], ['paryz', '🗼 Paris'],
+  ['londyn', '🎡 London'], ['tokio', '🏙️ Tokyo']
 ];
 // kadrowanie: przesunięcie obrazu (ułamek ekranu), żeby zabytek nie chował się za kulą
 const FOCUS = { paryz: { ox: 0.27, oy: 0.04 }, timessquare: { ox: 0.24 }, lasvegas: { ox: 0.22 }, warszawa: { oy: 0.16 } };
@@ -546,8 +545,8 @@ function frame(now) {
   ctx.globalCompositeOperation = 'source-over';
 
   // status
-  if (mode === 'mic') statusEl.textContent = '🎤 Słucham · ' + (bpm ? bpm + ' BPM' : 'szukam rytmu…');
-  else if (mode === 'idle') statusEl.textContent = '🎤 Mikrofon wyłączony — zezwól na dostęp i odśwież stronę';
+  if (mode === 'mic') statusEl.textContent = '🎤 Listening · ' + (bpm ? bpm + ' BPM' : 'finding the beat…');
+  else if (mode === 'idle') statusEl.textContent = '🎤 Microphone off — allow access and reload the page';
   meterBar.style.width = Math.min(100, level * 160) + '%';
 
   requestAnimationFrame(frame);
@@ -569,7 +568,7 @@ cv.addEventListener('click', () => {
   const now = performance.now();
   if (cinema) {
     if (now - lastTap < 400) exitCinema();
-    else showMsg('Stuknij dwa razy, aby wyjść z pełnego ekranu', 1800);
+    else showMsg('Double-tap to exit fullscreen', 1800);
     lastTap = now; return;
   }
   ui.classList.contains('hidden') ? poke() : ui.classList.add('hidden');
@@ -584,8 +583,8 @@ async function enterCinema() {
     else if (el.webkitRequestFullscreen) { el.webkitRequestFullscreen(); ok = true; }
   } catch (e) {}
   if (!ok && !window.navigator.standalone && /iPhone|iPod/.test(navigator.userAgent))
-    showMsg('iPhone nie pozwala stronom zakryć paska Safari. Dla 100% ekranu: Udostępnij → „Do ekranu początkowego” i otwieraj kulę z ikony. Wyjście: stuknij dwa razy.', 7000);
-  else showMsg('Pełny ekran — stuknij dwa razy, aby wyjść', 2200);
+    showMsg('iPhone does not let websites hide the Safari bar. For true fullscreen: Share → “Add to Home Screen” and open the disco ball from its icon. Exit: double-tap.', 7000);
+  else showMsg('Fullscreen — double-tap to exit', 2200);
 }
 function exitCinema() {
   cinema = false;
@@ -642,10 +641,10 @@ async function startMic() {
     freq = new Uint8Array(analyser.frequencyBinCount);
     bassHist.length = 0; beatTimes.length = 0; bpm = 0; peakBass = 0.05; prevBass = 0;
     setMode('mic');
-    showMsg('Słucham! Jeśli kula nie łapie rytmu, podgłośnij muzykę albo zwiększ czułość.', 5000);
+    showMsg('Listening! If the ball misses the beat, turn the music up or raise the sensitivity.', 5000);
   } catch (e) {
     setMode('idle');
-    showMsg('Brak dostępu do mikrofonu. Zezwól przeglądarce na mikrofon (ikona kłódki obok adresu) i odśwież stronę.', 12000);
+    showMsg('No microphone access. Allow the microphone in your browser (padlock icon next to the address) and reload the page.', 12000);
   }
 }
 
