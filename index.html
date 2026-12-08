@@ -41,6 +41,7 @@ select option{color:#000}
   <h1>🪩 Disco Ball</h1>
   <p>Pick a party venue, play music on a speaker or TV — the disco ball listens through your microphone and flashes to the beat.</p>
   <div id="locs"></div>
+  <input id="photo" type="file" accept="image/*" hidden>
   <button id="bMic">🎤 Start</button>
   <p class="note">🔒 No data is collected. If you like it, donate 1 unit of your local currency to somebody who needs it. Enjoy :-)</p>
 </div>
@@ -114,7 +115,7 @@ function locImg(id) {
 }
 function setLoc(id) {
   loc = id;
-  try { localStorage.setItem('kulaLoc', id); } catch (e) {}
+  if (id !== 'custom') try { localStorage.setItem('kulaLoc', id); } catch (e) {}
   const im = locImg(id);
   const ready = () => { if (loc === id) { bgImg = im; if (GL.ok) GL.setEnv(im); } };
   bgImg = null;
@@ -662,6 +663,32 @@ for (const [id, name] of LOCS) {
   const o = document.createElement('option'); o.value = id; o.textContent = name; locSel.appendChild(o);
 }
 locSel.onchange = () => setLoc(locSel.value);
+
+// własne tło ze zdjęcia — wczytywane lokalnie, nigdzie nie wysyłane
+const photoIn = $('photo');
+const pb = document.createElement('button');
+pb.className = 'loc'; pb.dataset.loc = 'custom';
+pb.style.backgroundImage = 'linear-gradient(135deg,#3a1c71,#d76d77,#ffaf7b)';
+pb.innerHTML = '<span>📷 Your photo</span>';
+pb.onclick = () => photoIn.click();
+locsEl.appendChild(pb);
+photoIn.onchange = () => {
+  const f = photoIn.files && photoIn.files[0];
+  if (!f) return;
+  const url = URL.createObjectURL(f);
+  const im = new Image();
+  im.onload = () => {
+    imgCache.custom = im;
+    pb.style.backgroundImage = `url(${url})`;
+    if (!locSel.querySelector('option[value=custom]')) {
+      const o = document.createElement('option'); o.value = 'custom'; o.textContent = '📷 Your photo'; locSel.appendChild(o);
+    }
+    setLoc('custom');
+  };
+  im.onerror = () => showMsg('This file could not be opened as an image. Try a JPG or PNG photo.', 6000);
+  im.src = url;
+  photoIn.value = '';
+};
 setLoc(loc);
 
 document.querySelectorAll('[data-pal]').forEach(b => b.onclick = () => {
