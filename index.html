@@ -32,6 +32,8 @@ select{font:inherit;font-size:14px;color:#fff;background:rgba(255,255,255,.12);b
 select option{color:#000}
 #start p.note{max-width:520px;font-size:13px;line-height:1.5;opacity:.8;margin-top:4px}
 #start p.note span{opacity:.75;font-size:12px}
+#start p.count{margin:0;min-height:20px}
+#start p.count img{height:20px;border-radius:4px;display:inline-block}
 </style>
 </head>
 <body>
@@ -43,7 +45,8 @@ select option{color:#000}
   <div id="locs"></div>
   <input id="photo" type="file" accept="image/*" hidden>
   <button id="bMic">🎤 Start</button>
-  <p class="note">🔒 No data is collected. If you like it, donate 1 unit of your local currency to somebody who needs it. Enjoy :-)</p>
+  <p id="cnt" class="count"><img alt="visits" height="20" src="https://visitor-badge.laobi.icu/badge?page_id=royal-forever.KulaDisco&left_text=%F0%9F%AA%A9%20visits&left_color=%23222222&right_color=%23c026d3"></p>
+  <p class="note">🔒 No personal data is collected — only an anonymous visit counter. If you like it, donate 1 unit of your local currency to somebody who needs it. Enjoy :-)</p>
 </div>
 
 <div id="msg"></div>
