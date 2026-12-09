@@ -30,6 +30,7 @@ input[type=range]{width:110px;accent-color:#fff}
 #locs .loc.on{background-color:#222;color:#fff;border-color:#fff;box-shadow:0 0 0 2px #fff,0 0 18px rgba(255,255,255,.5)}
 select{font:inherit;font-size:14px;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:7px 12px}
 select option{color:#000}
+#start p.hint{max-width:520px;font-size:12px;opacity:.7;margin:0}
 #start button.small{font-size:14px;padding:8px 16px;min-width:0;opacity:.85}
 #tv{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:16px}
 #tv[hidden]{display:none}
@@ -58,7 +59,10 @@ select option{color:#000}
   <p class="note top">🔒 No personal data is collected — only an anonymous visit counter. City photos from Unsplash, credited to their authors. If you like it, donate 1 unit of your local currency to somebody who needs it. Enjoy :-)</p>
   <div id="locs"></div>
   <input id="photo" type="file" accept="image/*" hidden>
-  <button id="bMic">🎤 Start</button>
+  <button id="bMic">🎤 Start — listen with microphone</button>
+  <button id="bFile">🎵 Play music from this phone</button>
+  <input id="song" type="file" accept="audio/*" multiple hidden>
+  <p class="hint">Music playing in another app on the <b>same phone</b>? Use 🎵 — phones pause other apps while a website uses the microphone. With 🎤, play the music on a speaker, TV or another device.</p>
   <button id="bTv" class="small">📺 TV / Projector</button>
 </div>
 
@@ -68,7 +72,7 @@ select option{color:#000}
   <div class="box">
     <h2>📺 Show on TV or projector</h2>
     <div id="tvSteps"></div>
-    <p class="tip">💡 Keep the phone near the speaker — its microphone hears the music, the TV shows the disco ball.</p>
+    <p class="tip">💡 Music on this phone? Choose 🎵 — the song plays through the TV together with the ball. Using 🎤? Play the music on another device near the phone.</p>
     <div class="row"><button id="tvGo">▶ Start in landscape fullscreen</button><button id="tvClose">Close</button></div>
   </div>
 </div>
@@ -90,6 +94,8 @@ select option{color:#000}
     <label>Spin <input id="spd" type="range" min="0" max="10" value="4"></label>
     <button id="bFs">⛶ Fullscreen</button>
     <button id="bTv2">📺 TV</button>
+    <button id="bFile2">🎵 Song</button>
+    <button id="bMic2">🎤 Mic</button>
   </div>
 </div>
 
@@ -113,8 +119,8 @@ addEventListener('resize', resize); resize();
 let mode = null;            // 'mic' | 'demo' | null
 let pal = 'tecza';
 let audioCtx = null, analyser = null, freq = null, micStream = null;
-let bass = 0, mid = 0, treble = 0, level = 0, peakBass = 0.05, prevBass = 0;
-let beatSeed = 0, beatAmt = 0, beatShare = 0.3;
+let bass = 0, mid = 0, treble = 0, level = 0, peakBass = 0.08, prevBass = 0, noiseFloor = 0.03, quietFor = 0;
+let beatSeed = 0, beatAmt = 0, beatShare = 0.3, warmUntil = 0;
 let flash = 0, hue = 280, beatCount = 0, lastBeat = 0, rot = 0, spinKick = 0, beamT = 0;
 const bassHist = [], beatTimes = [], taps = [];
 let bpm = 0, demoBpm = 120, nextDemoBeat = 0;
@@ -224,6 +230,7 @@ function onBeat(strength = 1) {
     if (Math.random() < share) { fc.tw = 0.7 + Math.random() * 0.3; fc.th = Math.random(); }
   }
   beatSeed = Math.random() * 1000; beatAmt = 1; beatShare = share;
+  window.__beats = beatCount;   // diagnostyka: liczba wykrytych uderzeń
   lastBeat = now;
 }
 
@@ -235,14 +242,22 @@ function bandAvg(lo, hi) {
 }
 
 function analyse(now) {
-  if (mode === 'mic' && analyser) {
+  if ((mode === 'mic' || mode === 'file') && analyser) {
     analyser.getByteFrequencyData(freq);
     const rawBass = bandAvg(35, 150);
     mid = bandAvg(300, 2000); treble = bandAvg(3500, 10000);
     // automatyczne wzmocnienie: dzielimy przez powoli opadający szczyt,
     // dzięki czemu cichy mikrofon (PC, laptop) działa jak głośny
-    peakBass = Math.max(rawBass, peakBass * 0.997, 0.02);
-    bass = rawBass / peakBass;
+    // bramka szumu: śledzimy poziom „ciszy” (szum mikrofonu, wentylator, rozmowy)
+    // przez pierwszą sekundę szybko uczymy się poziomu tła, potem powoli
+    const up = now < warmUntil ? 0.05 : 0.0005;
+    noiseFloor = rawBass < noiseFloor ? noiseFloor * 0.9 + rawBass * 0.1 : noiseFloor * (1 - up) + rawBass * up;
+    const gate = noiseFloor * 1.8 + 0.035;
+    const musicOn = rawBass > gate;
+    quietFor = musicOn ? 0 : quietFor + 1;
+    // wzmocnienie nie może schodzić poniżej poziomu szumu — inaczej podbija ciszę do „rytmu”
+    peakBass = Math.max(rawBass, peakBass * 0.997, gate * 1.6, 0.08);
+    bass = musicOn ? (rawBass - noiseFloor) / (peakBass - noiseFloor) : bass * 0.9;
     // nagły przyrost basu (flux) — lepiej łapie stopę niż sama głośność
     const flux = Math.max(0, bass - prevBass); prevBass = bass;
     bassHist.push(bass); if (bassHist.length > 43) bassHist.shift();
@@ -251,7 +266,7 @@ function analyse(now) {
     const k = 1.5 - sens * 0.045;       // 1.455 … 1.05
     const minFlux = 0.16 - sens * 0.014; // 0.146 … 0.02
     const minGap = 300 - sens * 8;       // 292 … 220 ms
-    if (rawBass > 0.015 && bass > avg * k && flux > minFlux && now - lastBeat > minGap)
+    if (now > warmUntil && musicOn && quietFor === 0 && bass > avg * k && flux > minFlux && now - lastBeat > minGap)
       onBeat(Math.min(1.5, (bass - avg) / (avg + 0.05) * 2 + 0.5));
   } else if (mode === 'demo') {
     const per = 60000 / demoBpm;
@@ -264,14 +279,15 @@ function analyse(now) {
     mid = 0.35 + 0.2 * Math.sin(now / 300);
     treble = 0.2 + 0.25 * Math.random();
   } else { bass *= 0.95; mid *= 0.95; treble *= 0.95; }
-  level = level * 0.85 + (bass * 0.5 + mid * 0.3 + treble * 0.2) * 0.15;
+  const lv = (mode === 'mic' || mode === 'file') && quietFor > 0 ? bass * 0.5 : (bass * 0.5 + mid * 0.3 + treble * 0.2);
+  level = level * 0.85 + lv * 0.15;
 }
 
 // ---------- realistyczna kula (WebGL) ----------
 // Każde lusterko to płaska fasetka: liczymy jej odbicie otoczenia (panorama
 // klubu env.jpg z Leonardo, a bez niej — proceduralna sala) i kolorowych reflektorów.
 const GL = (() => {
-  const RROWS = 34, RCOLS = 68;
+  const RROWS = 46, RCOLS = 92;
   const fr = x => x - Math.floor(x);
   const hsh = x => fr(Math.sin(x * 12.9898) * 43758.5453);
   const LDIRS = [[-0.55, 0.45, 0.70], [0.65, 0.25, 0.72], [0.15, 0.85, 0.50], [-0.25, -0.30, 0.92]]
@@ -281,6 +297,7 @@ const GL = (() => {
     const f = t => { t = fr(t); return t < 1/6 ? p + (q - p) * 6 * t : t < 1/2 ? q : t < 2/3 ? p + (q - p) * (2/3 - t) * 6 : p; };
     return [f(h + 1/3), f(h), f(h - 1/3)];
   }
+  const PIN = (() => { const v = [0.35, 0.55, 0.76], m = Math.hypot(...v); return v.map(x => x / m); })();
   // środki fasetek do iskier (ta sama siatka co w shaderze)
   const cells = [];
   for (let i = 0; i < RROWS; i++) {
@@ -297,7 +314,7 @@ const GL = (() => {
   const fs = `precision highp float;
   varying vec2 v;
   uniform float uRot, uBeat, uSeed, uShare, uFlash, uLevel, uHasEnv, uPx;
-  uniform vec3 uLc[4]; uniform vec3 uLd[4]; uniform vec3 uBc[4]; uniform vec3 uTint; uniform float uTintAmt;
+  uniform vec3 uLc[4]; uniform vec3 uLd[4]; uniform vec3 uBc[4]; uniform vec3 uTint; uniform float uTintAmt; uniform vec3 uPin;
   uniform sampler2D uEnv;
   const float PI = 3.14159265, TAU = 6.2831853;
   float h1(float x){ return fract(sin(x * 12.9898) * 43758.5453); }
@@ -313,7 +330,8 @@ const GL = (() => {
     if (uHasEnv < 0.5) return envProc(r);
     vec2 uv = vec2(atan(r.x, -r.z) / TAU + 0.5, 0.5 - asin(clamp(r.y, -1., 1.)) / PI);
     vec3 c = texture2D(uEnv, uv).rgb;
-    return c * c * 1.25;             // z sRGB do liniowego + lekkie podbicie
+    c = c * c;                       // z sRGB do liniowego
+    return pow(c, vec3(1.35)) * 2.2;  // większy kontrast: ciemne lusterka ciemniejsze, jasne jaśniejsze
   }
   void main(){
     float r2 = dot(v, v);
@@ -330,14 +348,17 @@ const GL = (() => {
     float lonc = off + (j + 0.5) * cw;
     float id = i * 131. + j;
     vec3 fb = vec3(cos(latc) * sin(lonc), sin(latc), cos(latc) * cos(lonc));
-    fb = normalize(fb + (vec3(h1(id), h1(id + 3.1), h1(id + 7.7)) - 0.5) * 0.035);  // lusterka lekko krzywo
+    fb = normalize(fb + (vec3(h1(id), h1(id + 3.1), h1(id + 7.7)) - 0.5) * 0.05);   // lusterka lekko krzywo (jak w prawdziwej kuli)
     vec3 fw = rotY(fb, uRot);
     vec3 R = reflect(vec3(0., 0., -1.), fw);
-    float alb = 0.78 + 0.18 * h1(id + 11.3);
-    vec3 e = env(R);
-    float lum = dot(e, vec3(0.3, 0.59, 0.11));
-    e = mix(e, uTint * lum * 1.5, uTintAmt);           // paleta barwi odbicia
-    vec3 col = e * alb * vec3(0.95, 0.97, 1.0);
+    float alb = 0.62 + 0.38 * h1(id + 11.3);   // każde lusterko odbija trochę inaczej
+    vec3 ev = env(R);
+    float lum = dot(ev, vec3(0.3, 0.59, 0.11));
+    ev = mix(ev, uTint * lum * 1.5, uTintAmt);         // paleta barwi odbicia
+    vec3 col = ev * alb * vec3(0.95, 0.97, 1.0);
+    // biały reflektor punktowy (pin spot) wycelowany w kulę — główne źródło błysków
+    float dp = max(dot(R, uPin), 0.);
+    col += vec3(1.0, 0.97, 0.92) * (pow(dp, 600.) * 9.0 + pow(dp, 60.) * 0.25) * (0.8 + uFlash * 0.6);
     for (int k = 0; k < 4; k++) {
       float d = max(dot(R, uLd[k]), 0.);
       col += uLc[k] * (pow(d, 260.) * 4.0 + pow(d, 24.) * 0.10) * (0.55 + uFlash * 1.1 + uLevel * 0.8);
@@ -354,15 +375,21 @@ const GL = (() => {
     float e = min(min(du, 1. - du) * cw * cos(lat), min(dv, 1. - dv) * rowH);
     float gw = max(0.006, 1.2 * uPx);
     float gm = smoothstep(gw * 0.6, gw * 1.6, e);
-    col = mix(vec3(0.012), col, gm) + (1. - gm) * gm * 0.25 * col;   // jaśniejsza krawędź fazki
+    // szklana fazka na krawędzi lusterka łapie światło z innego kąta
+    vec3 Rb = reflect(vec3(0., 0., -1.), n);
+    vec3 bev = env(Rb) * 0.6 + vec3(1.0, 0.97, 0.92) * pow(max(dot(Rb, uPin), 0.), 40.) * 0.8;
+    float edge = (1. - gm) * smoothstep(0.0, gw * 0.9, e);
+    col = mix(vec3(0.006, 0.006, 0.008), col, gm) + bev * edge * 0.9;
+    // klej/ciemniejsze tło pod lusterkami widoczne przy samym brzegu kuli
+    col *= 1. - 0.25 * smoothstep(0.75, 1.0, sqrt(r2));
     col *= mix(0.5, 1.0, n.z);                                         // brzegi kuli ciemniejsze
-    col = col / (1. + col * 0.45);                                     // tone mapping
+    col = col / (1. + col * 0.35);                                     // tone mapping
     col = sqrt(col);                                                    // z powrotem do sRGB
     float a = 1. - smoothstep(1. - 2.0 * uPx, 1., sqrt(r2));
     gl_FragColor = vec4(col * a, a);
   }`;
   function sh(t, src) { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { console.warn(gl.getShaderInfoLog(s)); return null; } return s; }
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { console.error('Disco ball shader:', gl.getShaderInfoLog(s)); return null; } return s; }
   const v = sh(gl.VERTEX_SHADER, vs), f = sh(gl.FRAGMENT_SHADER, fs);
   if (!v || !f) return { ok: false };
   const pr = gl.createProgram(); gl.attachShader(pr, v); gl.attachShader(pr, f); gl.linkProgram(pr);
@@ -375,6 +402,8 @@ const GL = (() => {
   U.uLc = gl.getUniformLocation(pr, 'uLc'); U.uLd = gl.getUniformLocation(pr, 'uLd');
   ['uBc', 'uTint', 'uTintAmt'].forEach(k => U[k] = gl.getUniformLocation(pr, k));
   gl.uniform3fv(U.uLd, new Float32Array(LDIRS.flat()));
+  U.uPin = gl.getUniformLocation(pr, 'uPin');
+  { const v = [0.35, 0.55, 0.76], m = Math.hypot(...v); gl.uniform3fv(U.uPin, new Float32Array(v.map(x => x / m))); }
 
   let hasEnv = 0;
   const tex = gl.createTexture();
@@ -417,6 +446,8 @@ const GL = (() => {
       const nx = c * bx + s * bz, nz = -s * bx + c * bz, ny = by;
       if (nz < 0.15) continue;
       const rx = 2 * nz * nx, ry = 2 * nz * ny, rz = 2 * nz * nz - 1;
+      { const d = rx * PIN[0] + ry * PIN[1] + rz * PIN[2];
+        if (d > 0.9975) out.push([cx + R * nx, cy - R * ny, Math.min(1, (d - 0.9975) / 0.002), -1]); }
       for (let k = 0; k < 4; k++) {
         const L = LDIRS[k], d = rx * L[0] + ry * L[1] + rz * L[2];
         if (d > 0.993) {
@@ -428,6 +459,7 @@ const GL = (() => {
     }
     return out;
   }
+  window.__gl = true;   // diagnostyka: kula WebGL działa
   return { ok: true, draw, setEnv };
 })();
 
@@ -521,9 +553,22 @@ function frame(now) {
 
   // linka
   ctx.globalCompositeOperation = 'source-over';
-  ctx.strokeStyle = '#555'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, cy - R); ctx.stroke();
-  ctx.fillStyle = '#333'; ctx.fillRect(cx - R * 0.08, cy - R - R * 0.07, R * 0.16, R * 0.1);
+  // łańcuszek
+  const capY = cy - R * 0.995, linkH = Math.max(5, R * 0.05);
+  for (let y = 0, i = 0; y < capY - R * 0.06; y += linkH * 0.8, i++) {
+    ctx.strokeStyle = i % 2 ? 'rgba(200,200,210,.55)' : 'rgba(140,140,150,.6)'; ctx.lineWidth = Math.max(1, R * 0.008);
+    ctx.beginPath();
+    if (i % 2) ctx.ellipse(cx, y + linkH / 2, R * 0.006 + 0.6, linkH / 2, 0, 0, 6.2832);
+    else ctx.ellipse(cx, y + linkH / 2, R * 0.016 + 1, linkH / 2, 0, 0, 6.2832);
+    ctx.stroke();
+  }
+  // metalowa nakładka (cap) z odbłyskiem
+  const cw = R * 0.13, chh = R * 0.07;
+  const cg = ctx.createLinearGradient(cx - cw, 0, cx + cw, 0);
+  cg.addColorStop(0, '#2a2a30'); cg.addColorStop(0.35, '#cfd0d6'); cg.addColorStop(0.5, '#ffffff'); cg.addColorStop(0.7, '#8a8b92'); cg.addColorStop(1, '#222228');
+  ctx.fillStyle = cg;
+  ctx.beginPath(); ctx.ellipse(cx, capY, cw, chh, 0, Math.PI, 0); ctx.lineTo(cx + cw, capY); ctx.closePath(); ctx.fill();
+  ctx.fillRect(cx - R * 0.025, capY - chh - R * 0.05, R * 0.05, R * 0.06);
 
   // kula — realistyczna (WebGL, odbicia sali); bez WebGL: wersja 2D
   let sparkles = [];
@@ -575,14 +620,21 @@ function frame(now) {
   // iskry
   ctx.globalCompositeOperation = 'lighter';
   for (const [x, y, s, h] of sparkles) {
-    const len = R * 0.22 * s;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, len * 0.5);
-    g.addColorStop(0, `hsla(${h},${satFor(60)}%,95%,${0.9 * s})`);
-    g.addColorStop(1, `hsla(${h},${satFor(60)}%,80%,0)`);
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, len * 0.5, 0, 6.2832); ctx.fill();
-    ctx.strokeStyle = `rgba(255,255,255,${0.7 * s})`; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(x - len, y); ctx.lineTo(x + len, y);
-    ctx.moveTo(x, y - len); ctx.lineTo(x, y + len); ctx.stroke();
+    const white = h < 0, len = R * (white ? 0.32 : 0.22) * s;
+    const col = white ? '255,250,240' : null;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, len * 0.45);
+    g.addColorStop(0, white ? `rgba(${col},${0.95 * s})` : `hsla(${h},${satFor(60)}%,95%,${0.9 * s})`);
+    g.addColorStop(0.25, white ? `rgba(${col},${0.35 * s})` : `hsla(${h},${satFor(70)}%,80%,${0.35 * s})`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, len * 0.45, 0, 6.2832); ctx.fill();
+    // promienie gwiazdki: 4 długie + 4 krótkie ukośne, zwężające się ku końcom
+    for (let a = 0; a < 8; a++) {
+      const ang = a * Math.PI / 4 + 0.12, L = len * (a % 2 ? 0.45 : 1);
+      const gx = ctx.createLinearGradient(x, y, x + Math.cos(ang) * L, y + Math.sin(ang) * L);
+      gx.addColorStop(0, `rgba(255,255,255,${(a % 2 ? 0.45 : 0.85) * s})`); gx.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.strokeStyle = gx; ctx.lineWidth = a % 2 ? 0.8 : 1.4;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(ang) * L, y + Math.sin(ang) * L); ctx.stroke();
+    }
   }
 
   // błysk całego ekranu
@@ -594,6 +646,7 @@ function frame(now) {
 
   // status
   if (mode === 'mic') statusEl.textContent = '🎤 Listening · ' + (bpm ? bpm + ' BPM' : 'finding the beat…');
+  else if (mode === 'file') statusEl.textContent = '🎵 ' + songName + (bpm ? ' · ' + bpm + ' BPM' : '');
   else if (mode === 'idle') statusEl.textContent = '🎤 Microphone off — allow access and reload the page';
   meterBar.style.width = Math.min(100, level * 160) + '%';
 
@@ -662,22 +715,32 @@ let wakeLock = null;
 async function keepAwake() {
   try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
 }
+// Telefon blokuje muzykę z innych aplikacji, dopóki strona trzyma mikrofon —
+// więc oddajemy mikrofon, gdy strona schodzi z ekranu, i bierzemy go z powrotem po powrocie.
+let resumeMic = false;
+function stopMic() { if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; } if (mode === 'mic') analyser = null; }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') {
+  if (document.visibilityState === 'hidden') {
+    if (mode === 'mic' && micStream) { resumeMic = true; stopMic(); }
+  } else {
     if (audioCtx) audioCtx.resume().catch(() => {});
     if (mode) keepAwake();
+    if (resumeMic) { resumeMic = false; startMic(true); }
   }
 });
+addEventListener('pagehide', stopMic);
 
 function setMode(m) {
-  if (m !== 'mic' && micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; analyser = null; }
+  if (m !== 'mic' && micStream) { stopMic(); analyser = null; }
+  if (m !== 'file' && player) { player.pause(); }
   mode = m;
   startEl.style.display = 'none';
   keepAwake(); poke();
 }
 
-async function startMic() {
+async function startMic(quiet) {
   try {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) {}
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('brak');
     micStream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
@@ -689,16 +752,50 @@ async function startMic() {
     analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.55;
     src.connect(analyser);
     freq = new Uint8Array(analyser.frequencyBinCount);
-    bassHist.length = 0; beatTimes.length = 0; bpm = 0; peakBass = 0.05; prevBass = 0;
+    bassHist.length = 0; beatTimes.length = 0; bpm = 0; peakBass = 0.08; prevBass = 0; noiseFloor = 0.03; quietFor = 0; warmUntil = performance.now() + 1000;
     setMode('mic');
-    showMsg('Listening! If the ball misses the beat, turn the music up or raise the sensitivity.', 5000);
+    if (!quiet) showMsg('Listening! If the ball misses the beat, turn the music up or raise the sensitivity.', 5000);
   } catch (e) {
+    if (quiet) { showMsg('Tap 🎤 Mic to listen again.', 6000); return; }
     setMode('idle');
     showMsg('No microphone access. Allow the microphone in your browser (padlock icon next to the address) and reload the page.', 12000);
   }
 }
 
-$('bMic').onclick = startMic;
+$('bMic').onclick = () => startMic();
+$('bMic2').onclick = () => { if (mode !== 'mic') startMic(); };
+
+// ---------- 🎵 muzyka z tego telefonu: odtwarzamy plik i analizujemy go bez mikrofonu ----------
+let player = null, playerSrc = null, songName = '', queue = [], qi = 0;
+function playSong(i) {
+  const f = queue[i]; if (!f) return;
+  qi = i; songName = f.name.replace(/\.[^.]+$/, '');
+  if (player.src) URL.revokeObjectURL(player.src);
+  player.src = URL.createObjectURL(f);
+  player.play().catch(() => showMsg('Tap 🎵 Song to start playback.', 5000));
+}
+$('song').onchange = async () => {
+  const files = [...($('song').files || [])]; $('song').value = '';
+  if (!files.length) return;
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+  audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+  await audioCtx.resume();
+  if (!player) {
+    player = new Audio(); player.preload = 'auto';
+    playerSrc = audioCtx.createMediaElementSource(player);
+    player.addEventListener('ended', () => { if (qi + 1 < queue.length) playSong(qi + 1); else if (queue.length) playSong(0); });
+  }
+  analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.55;
+  playerSrc.disconnect(); playerSrc.connect(analyser); analyser.connect(audioCtx.destination);
+  freq = new Uint8Array(analyser.frequencyBinCount);
+  bassHist.length = 0; beatTimes.length = 0; bpm = 0; peakBass = 0.08; prevBass = 0; noiseFloor = 0.03; quietFor = 0; warmUntil = performance.now() + 1000;
+  queue = files; setMode('file'); playSong(0);
+  showMsg(files.length > 1 ? `🎵 Playing ${files.length} songs in a loop.` : '🎵 Playing on this phone — no microphone needed.', 4000);
+};
+const pickSong = () => $('song').click();
+$('bFile').onclick = pickSong;
+$('bFile2').onclick = pickSong;
 
 // wybór scenerii: kafelki na ekranie startowym + lista w panelu
 const locsEl = $('locs'), locSel = $('locSel');
@@ -767,7 +864,7 @@ $('tvClose').onclick = () => { $('tv').hidden = true; };
 $('tvGo').onclick = async () => {
   $('tv').hidden = true;
   await enterCinema();               // najpierw pełny ekran (wymaga świeżego kliknięcia)
-  if (!mode) startMic();
+  if (!mode) startMic();  // bez trybu → mikrofon; z 🎵 już gra plik
 };
 })();
 </script>
