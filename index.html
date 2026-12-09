@@ -31,6 +31,10 @@ input[type=range]{width:110px;accent-color:#fff}
 select{font:inherit;font-size:14px;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:7px 12px}
 select option{color:#000}
 #start p.hint{max-width:520px;font-size:12px;opacity:.7;margin:0}
+.apps{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.app{font-size:14px;font-weight:600;color:#fff;text-decoration:none;padding:9px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.25)}
+.app.yt{background:#c4302b}.app.sp{background:#1db954;color:#06210f}.app.am{background:linear-gradient(135deg,#fa233b,#fb5c74)}
+.apps.small .app{font-size:12px;padding:6px 10px}
 #start button.small{font-size:14px;padding:8px 16px;min-width:0;opacity:.85}
 #tv{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:16px}
 #tv[hidden]{display:none}
@@ -62,7 +66,13 @@ select option{color:#000}
   <button id="bMic">🎤 Start — listen with microphone</button>
   <button id="bFile">🎵 Play music from this phone</button>
   <input id="song" type="file" accept="audio/*" multiple hidden>
-  <p class="hint">Music playing in another app on the <b>same phone</b>? Use 🎵 — phones pause other apps while a website uses the microphone. With 🎤, play the music on a speaker, TV or another device.</p>
+  <p class="hint">Open your music app — play it on a Bluetooth speaker, TV or another device, and let the ball listen with 🎤:</p>
+  <div class="apps">
+    <a class="app yt" href="https://music.youtube.com/" target="_blank" rel="noopener">▶ YouTube Music</a>
+    <a class="app sp" href="https://open.spotify.com/" target="_blank" rel="noopener">● Spotify</a>
+    <a class="app am" href="https://music.apple.com/" target="_blank" rel="noopener"> Apple Music</a>
+  </div>
+  <p class="hint">⚠️ Phones pause YouTube Music, Spotify and Apple Music while a website uses the microphone. So with 🎤, play the music from <b>another device</b> (or use 🎵 with songs saved on this phone).</p>
   <button id="bTv" class="small">📺 TV / Projector</button>
 </div>
 
@@ -82,6 +92,13 @@ select option{color:#000}
   <div id="meter"><i id="meterBar"></i></div>
   <div class="row">
     <label>Venue <select id="locSel"></select></label>
+  </div>
+  <div class="row">
+    <div class="apps small">
+    <a class="app yt" href="https://music.youtube.com/" target="_blank" rel="noopener">▶ YouTube Music</a>
+    <a class="app sp" href="https://open.spotify.com/" target="_blank" rel="noopener">● Spotify</a>
+    <a class="app am" href="https://music.apple.com/" target="_blank" rel="noopener"> Apple Music</a>
+  </div>
   </div>
   <div class="row">
     <button data-pal="tecza" class="on">Rainbow</button>
