@@ -64,7 +64,6 @@ select option{color:#000}
   <div id="locs"></div>
   <input id="photo" type="file" accept="image/*" hidden>
   <button id="bMic">🎤 Start — listen with microphone</button>
-  <button id="bFile">🎵 Play music from this phone</button>
   <input id="song" type="file" accept="audio/*" multiple hidden>
   <p class="hint">Open your music app — play it on a Bluetooth speaker, TV or another device, and let the ball listen with 🎤:</p>
   <div class="apps">
@@ -72,7 +71,7 @@ select option{color:#000}
     <a class="app sp" href="https://open.spotify.com/" target="_blank" rel="noopener">● Spotify</a>
     <a class="app am" href="https://music.apple.com/" target="_blank" rel="noopener"> Apple Music</a>
   </div>
-  <p class="hint">⚠️ Phones pause YouTube Music, Spotify and Apple Music while a website uses the microphone. So with 🎤, play the music from <b>another device</b> (or use 🎵 with songs saved on this phone).</p>
+  <p class="hint">⚠️ Phones pause YouTube Music, Spotify and Apple Music while a website uses the microphone. So with 🎤, play the music from <b>another device</b>.</p>
   <button id="bTv" class="small">📺 TV / Projector</button>
 </div>
 
@@ -82,7 +81,7 @@ select option{color:#000}
   <div class="box">
     <h2>📺 Show on TV or projector</h2>
     <div id="tvSteps"></div>
-    <p class="tip">💡 Music on this phone? Choose 🎵 — the song plays through the TV together with the ball. Using 🎤? Play the music on another device near the phone.</p>
+    <p class="tip">💡 The phone's microphone listens to the music — play it from another device (speaker, TV, laptop) near the phone.</p>
     <div class="row"><button id="tvGo">▶ Start in landscape fullscreen</button><button id="tvClose">Close</button></div>
   </div>
 </div>
@@ -111,7 +110,6 @@ select option{color:#000}
     <label>Spin <input id="spd" type="range" min="0" max="10" value="4"></label>
     <button id="bFs">⛶ Fullscreen</button>
     <button id="bTv2">📺 TV</button>
-    <button id="bFile2">🎵 Song</button>
     <button id="bMic2">🎤 Mic</button>
   </div>
 </div>
@@ -811,8 +809,7 @@ $('song').onchange = async () => {
   showMsg(files.length > 1 ? `🎵 Playing ${files.length} songs in a loop.` : '🎵 Playing on this phone — no microphone needed.', 4000);
 };
 const pickSong = () => $('song').click();
-$('bFile').onclick = pickSong;
-$('bFile2').onclick = pickSong;
+
 
 // wybór scenerii: kafelki na ekranie startowym + lista w panelu
 const locsEl = $('locs'), locSel = $('locSel');
